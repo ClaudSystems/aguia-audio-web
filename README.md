@@ -12,12 +12,17 @@ Em produção: **https://aar.kwanga.cc** (VPS kwanga.cc, app `aar`).
 | `frontend/` | Site React (Vite), servido como ficheiros estáticos |
 | `deploy/aar.caddy` | Site do Caddy para `aar.kwanga.cc` |
 
-## Estado (v0.1.0)
+## Estado (v0.2.0)
 
 - `GET /api/health`: estado do serviço e da base de dados (200 ou 503).
+- Contas com e-mail e senha: `POST /api/auth/registar`, `POST /api/auth/entrar`,
+  `POST /api/auth/sair`, `GET /api/auth/eu`. Senhas com Argon2id; sessão num
+  cookie HttpOnly (30 dias), guardada na base só como SHA-256; pedidos de outra
+  origem recusados; 10 tentativas por IP a cada 15 minutos.
+- Site: entrar, criar conta, painel e rascunhos de `/privacidade` e `/termos`.
 - `WS /agent/ws`: responde `hello` e `ping`/`pong`. A autenticação dos
   agentes (desafio assinado pelo certificado de dispositivo) ainda não existe.
-- Migração `0001`: tabela `contas`.
+- Migrações: `0001` tabela `contas`, `0002` tabela `sessoes`.
 - `/api/docs` só existe fora de produção.
 
 ## Desenvolver

@@ -2,6 +2,7 @@
 
 Rotas:
   GET  /api/health   estado do serviço e da base de dados
+  POST /api/auth/registar | entrar | sair, GET /api/auth/eu   contas e sessões
   WS   /agent/ws     gateway dos agentes locais (por agora só hello/ping)
 
 A autenticação dos agentes (desafio assinado pelo certificado de dispositivo)
@@ -15,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.auth import router as auth_router
 from app.config import get_settings
 from app.db import db_ok
 
@@ -36,6 +38,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(auth_router)
 
 
 @app.get("/api/health")
