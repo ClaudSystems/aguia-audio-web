@@ -1,0 +1,192 @@
+/**
+ * Portão do site: antes da consola de gravação (o mesmo App do desktop),
+ *   1. pede login (conta no servidor aar.kwanga.cc);
+ *   2. confirma que o motor de gravação está a correr neste PC (127.0.0.1:8000);
+ *      se não estiver, mostra como o instalar e volta a verificar sozinho.
+ */
+import React, { useCallback, useEffect, useState } from 'react';
+import App from '../App';
+import { api, Conta } from './api';
+import { INSTALADOR_URL, motorVersao } from './motor';
+import { Privacidade, Termos } from './Legal';
+
+const Moldura: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+    <div className="min-h-screen bg-[#070a12] text-slate-300 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md space-y-6">
+            <div className="flex items-center gap-3">
+                <img src="/logo64.png" alt="" className="w-12 h-12" />
+                <div>
+                    <div className="text-xl font-semibold text-slate-100">Águia Audio Recorder</div>
+                    <div className="text-xs text-slate-500">O áudio nunca sai do seu computador.</div>
+                </div>
+            </div>
+            {children}
+            <div className="text-xs text-slate-500">
+                <a className="underline" href="/privacidade">Privacidade</a> ·{' '}
+                <a className="underline" href="/termos">Termos</a>
+            </div>
+        </div>
+    </div>
+);
+
+const campo =
+    'w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500';
+const botao =
+    'w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2 font-medium text-white';
+
+const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
+    const [registar, setRegistar] = useState(false);
+    const [email, setEmail] = useState('');
+    const [senha, setSenha] = useState('');
+    const [termos, setTermos] = useState(false);
+    const [erro, setErro] = useState('');
+    const [aEnviar, setAEnviar] = useState(false);
+
+    async function enviar(e: React.FormEvent) {
+        e.preventDefault();
+        setErro('');
+        setAEnviar(true);
+        try {
+            const conta = registar
+                ? await api<Conta>('/auth/registar', {
+                      metodo: 'POST',
+                      corpo: { email, senha, aceito_termos: termos },
+                  })
+                : await api<Conta>('/auth/entrar', { metodo: 'POST', corpo: { email, senha } });
+            aoEntrar(conta);
+        } catch (err) {
+            setErro((err as Error).message);
+        } finally {
+            setAEnviar(false);
+        }
+    }
+
+    return (
+        <form onSubmit={enviar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+            <h2 className="text-lg font-semibold text-slate-100">{registar ? 'Criar conta' : 'Entrar'}</h2>
+            <label className="block space-y-1 text-sm">
+                <span>E-mail</span>
+                <input className={campo} type="email" required autoComplete="email"
+                    value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+            <label className="block space-y-1 text-sm">
+                <span>Senha</span>
+                <input className={campo} type="password" required minLength={registar ? 8 : 1}
+                    autoComplete={registar ? 'new-password' : 'current-password'}
+                    value={senha} onChange={(e) => setSenha(e.target.value)} />
+            </label>
+            {registar && (
+                <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-1" checked={termos}
+                        onChange={(e) => setTermos(e.target.checked)} />
+                    <span>
+                        Aceito os <a className="underline" href="/termos">Termos de Uso</a> e a{' '}
+                        <a className="underline" href="/privacidade">Política de Privacidade</a>
+                    </span>
+                </label>
+            )}
+            {erro && <p role="alert" className="text-sm text-red-400">{erro}</p>}
+            <button type="submit" className={botao} disabled={aEnviar || (registar && !termos)}>
+                {registar ? 'Criar conta' : 'Entrar'}
+            </button>
+            <p className="text-sm text-slate-400">
+                {registar ? 'Já tem conta? ' : 'Ainda não tem conta? '}
+                <button type="button" className="underline text-emerald-400"
+                    onClick={() => { setRegistar(!registar); setErro(''); }}>
+                    {registar ? 'Entrar' : 'Criar conta'}
+                </button>
+            </p>
+        </form>
+    );
+};
+
+const InstalarMotor: React.FC<{ aVerificar: boolean; verificar: () => void; sair: () => void }> = ({
+    aVerificar, verificar, sair,
+}) => (
+    <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+        <h2 className="text-lg font-semibold text-slate-100">Instalar o motor de gravação</h2>
+        <p className="text-sm">
+            Para gravar, o Águia precisa de um pequeno programa neste computador. É ele que capta e
+            guarda o áudio; o site só o comanda.
+        </p>
+        <ol className="list-decimal pl-5 space-y-1 text-sm">
+            <li>Descarregue o instalador e abra-o.</li>
+            <li>Aceite a instalação quando o Windows pedir.</li>
+            <li>Volte a esta página. Ela continua sozinha quando o motor arrancar.</li>
+        </ol>
+        <a className={`${botao} block text-center`} href={INSTALADOR_URL} target="_blank" rel="noreferrer">
+            Descarregar o instalador
+        </a>
+        <button type="button" onClick={verificar} disabled={aVerificar}
+            className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-900 disabled:opacity-50">
+            {aVerificar ? 'A procurar o motor…' : 'Já instalei, verificar de novo'}
+        </button>
+        <p className="text-xs text-slate-500">
+            Se o browser perguntar se este site pode aceder a dispositivos na rede local, escolha
+            Permitir: é assim que o site fala com o motor no seu PC. Funciona no Chrome, Edge e
+            Firefox, em Windows.
+        </p>
+        <button type="button" onClick={sair} className="text-xs underline text-slate-500">
+            Terminar sessão
+        </button>
+    </div>
+);
+
+const BarraConta: React.FC<{ conta: Conta; sair: () => void }> = ({ conta, sair }) => (
+    <div className="bg-slate-950 border-b border-slate-800/60 text-xs text-slate-400 px-4 py-1 flex justify-end gap-3">
+        <span>{conta.email}</span>
+        <button type="button" className="underline hover:text-slate-200" onClick={sair}>
+            Terminar sessão
+        </button>
+    </div>
+);
+
+export default function Portao() {
+    const caminho = window.location.pathname;
+    const [conta, setConta] = useState<Conta | null | undefined>(undefined);
+    const [motor, setMotor] = useState<string | null | undefined>(undefined);
+    const [aVerificar, setAVerificar] = useState(false);
+
+    useEffect(() => {
+        if (caminho === '/privacidade' || caminho === '/termos') return;
+        api<Conta>('/auth/eu').then(setConta).catch(() => setConta(null));
+    }, [caminho]);
+
+    const verificar = useCallback(async () => {
+        setAVerificar(true);
+        setMotor(await motorVersao());
+        setAVerificar(false);
+    }, []);
+
+    // Com sessão: procurar o motor; se faltar, tentar de novo a cada 3 s.
+    useEffect(() => {
+        if (!conta) return;
+        if (motor === undefined) { verificar(); return; }
+        if (motor !== null) return;
+        const t = setInterval(verificar, 3000);
+        return () => clearInterval(t);
+    }, [conta, motor, verificar]);
+
+    const sair = useCallback(async () => {
+        await api('/auth/sair', { metodo: 'POST' }).catch(() => undefined);
+        setConta(null);
+        setMotor(undefined);
+    }, []);
+
+    if (caminho === '/privacidade') return <Privacidade />;
+    if (caminho === '/termos') return <Termos />;
+
+    if (conta === undefined) return <Moldura><p className="text-sm">A carregar…</p></Moldura>;
+    if (conta === null) return <Moldura><Entrada aoEntrar={setConta} /></Moldura>;
+    if (motor === undefined) return <Moldura><p className="text-sm">A procurar o motor de gravação…</p></Moldura>;
+    if (motor === null) {
+        return <Moldura><InstalarMotor aVerificar={aVerificar} verificar={verificar} sair={sair} /></Moldura>;
+    }
+
+    return (
+        <>
+            <BarraConta conta={conta} sair={sair} />
+            <App />
+        </>
+    );
+}
