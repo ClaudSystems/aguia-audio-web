@@ -1,0 +1,30 @@
+# aar  ->  https://aar.kwanga.cc  (Águia Audio Recorder, servidor web)
+# Copiar para /srv/aki/caddy/sites/aar.caddy na VPS.
+aar.kwanga.cc {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+
+	# Só metadados passam pela VPS, nunca áudio.
+	request_body /api/* {
+		max_size 1MB
+	}
+
+	# API e gateway WebSocket dos agentes vão para o backend
+	handle /api/* {
+		reverse_proxy aar-backend:8000
+	}
+	handle /agent/* {
+		reverse_proxy aar-backend:8000
+	}
+
+	# Tudo o resto: site React
+	handle {
+		reverse_proxy aar-frontend:80
+	}
+}

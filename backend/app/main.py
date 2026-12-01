@@ -1,0 +1,68 @@
+"""Servidor web do Águia.
+
+Rotas:
+  GET  /api/health   estado do serviço e da base de dados
+  WS   /agent/ws     gateway dos agentes locais (por agora só hello/ping)
+
+A autenticação dos agentes (desafio assinado pelo certificado de dispositivo)
+e as restantes funções vêm nas próximas versões.
+"""
+
+import json
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app import __version__
+from app.config import get_settings
+from app.db import db_ok
+
+settings = get_settings()
+
+app = FastAPI(
+    title="Águia web",
+    version=__version__,
+    # Swagger nunca público em produção (ver guia de deploy).
+    docs_url=None if settings.is_production else "/api/docs",
+    redoc_url=None,
+    openapi_url=None if settings.is_production else "/api/openapi.json",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.aguia_public_origin],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health")
+def health() -> JSONResponse:
+    database = "ok" if db_ok() else "erro"
+    status = "ok" if database == "ok" else "degradado"
+    return JSONResponse(
+        {"status": status, "version": __version__, "database": database},
+        status_code=200 if status == "ok" else 503,
+    )
+
+
+@app.websocket("/agent/ws")
+async def agent_ws(ws: WebSocket) -> None:
+    await ws.accept()
+    await ws.send_json({"type": "hello", "server": "aguia-web", "version": __version__})
+    try:
+        while True:
+            raw = await ws.receive_text()
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                await ws.send_json({"type": "error", "detail": "json inválido"})
+                continue
+            if msg.get("type") == "ping":
+                await ws.send_json({"type": "pong"})
+            else:
+                await ws.send_json({"type": "error", "detail": "tipo não suportado"})
+    except WebSocketDisconnect:
+        return

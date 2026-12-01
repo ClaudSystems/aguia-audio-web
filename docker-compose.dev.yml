@@ -1,0 +1,27 @@
+# Só para testar localmente: docker compose -f docker-compose.dev.yml up --build
+# Abre http://localhost:8080
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aar
+      POSTGRES_PASSWORD: aar
+      POSTGRES_DB: aar
+  backend:
+    build: ./backend
+    container_name: aar-backend
+    environment:
+      AGUIA_ENV: production
+      AGUIA_PUBLIC_ORIGIN: http://localhost:8080
+      DATABASE_URL: postgresql://aar:aar@postgres:5432/aar
+    depends_on: [postgres]
+    restart: on-failure
+  frontend:
+    build: ./frontend
+    container_name: aar-frontend
+  proxy:
+    image: caddy:2-alpine
+    ports: ["8080:80"]
+    command: >
+      sh -c "printf ':80 {\n handle /api/* {\n  reverse_proxy aar-backend:8000\n }\n handle /agent/* {\n  reverse_proxy aar-backend:8000\n }\n handle {\n  reverse_proxy aar-frontend:80\n }\n}\n' > /etc/caddy/Caddyfile && caddy run --config /etc/caddy/Caddyfile"
+    depends_on: [backend, frontend]
