@@ -1,12 +1,27 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt">
-  <head>
+<head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Águia</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
+
+    <!-- Favicon and Logo -->
+    <link rel="icon" type="image/x-icon" href="/aguia.ico" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/logo32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/logo64.png" />
+    <link rel="apple-touch-icon" href="/logo64.png" />
+
+    <!-- Social meta tags -->
+    <meta property="og:title" content="Aguia Audio Recorder" />
+    <meta property="og:description" content="Grave o áudio do seu PC e comande-o a partir do browser" />
+    <meta property="og:image" content="/logo64.png" />
+    <meta name="theme-color" content="#0B101D" />
+
+    <title>Águia Audio Recorder</title>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="module" src="/src/main.tsx"></script>
+</body>
 </html>
