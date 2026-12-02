@@ -42,3 +42,16 @@ class Recuperacao(Base):
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     usada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Confirmacao(Base):
+    """Confirmação do e-mail da conta: link de uso único enviado no registo."""
+
+    __tablename__ = "confirmacoes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    conta_id: Mapped[int] = mapped_column(ForeignKey("contas.id", ondelete="CASCADE"))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    usada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

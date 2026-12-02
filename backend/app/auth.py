@@ -4,6 +4,7 @@
 - Sessão: token aleatório no cookie HttpOnly; na base só o SHA-256.
 - Pedidos que mudam estado vindos de outra origem são recusados.
 - Limite simples de tentativas de login por IP (um só worker, ver guia).
+- Confirmação do e-mail: link enviado no registo (válido 7 dias), reenviável.
 - Recuperação de conta: link de uso único por e-mail, válido 1 hora; a resposta
   é igual exista ou não a conta, e usar o link termina as outras sessões.
 """
@@ -25,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.email import enviar_email
-from app.models import Conta, Recuperacao, Sessao
+from app.models import Conta, Confirmacao, Recuperacao, Sessao
 
 COOKIE = "aguia_sessao"
 DURACAO_SESSAO = timedelta(days=30)
@@ -33,6 +34,7 @@ MAX_TENTATIVAS = 10
 JANELA_TENTATIVAS = 15 * 60  # segundos
 DURACAO_RECUPERACAO = timedelta(hours=1)
 INTERVALO_RECUPERACAO = timedelta(minutes=1)  # não reenviar e-mails em rajada
+DURACAO_CONFIRMACAO = timedelta(days=7)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 _ph = PasswordHasher()
@@ -59,6 +61,10 @@ class PedidoRecuperacao(BaseModel):
 class NovaSenha(BaseModel):
     token: str = Field(min_length=20, max_length=200)
     senha: str = Field(min_length=8, max_length=256)
+
+
+class TokenEmail(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
 
 
 class ContaPublica(BaseModel):
@@ -148,6 +154,7 @@ def registar(
     dados: Registo,
     request: Request,
     response: Response,
+    tarefas: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
 ) -> ContaPublica:
     _limitar(request)
@@ -165,6 +172,7 @@ def registar(
     db.add(conta)
     db.commit()
     _abrir_sessao(db, conta, response)
+    tarefas.add_task(_email_confirmacao, conta.email, criar_link_confirmacao(db, conta))
     return _publica(conta)
 
 
@@ -301,3 +309,80 @@ def nova_senha(
     db.commit()
     _abrir_sessao(db, conta, response)
     return _publica(conta)
+
+
+# ─── Confirmação do e-mail ────────────────────────────────────────────────────
+
+
+def criar_link_confirmacao(db: Session, conta: Conta) -> str:
+    """Cria um link de confirmação (anula os anteriores ainda por usar)."""
+    db.execute(delete(Confirmacao).where(Confirmacao.conta_id == conta.id, Confirmacao.usada_em.is_(None)))
+    token = secrets.token_urlsafe(32)
+    db.add(
+        Confirmacao(
+            token_hash=_hash_token(token), conta_id=conta.id, expira_em=datetime.now(UTC) + DURACAO_CONFIRMACAO
+        )
+    )
+    db.commit()
+    return f"{get_settings().aguia_public_origin}/confirmar?token={token}"
+
+
+def _email_confirmacao(para: str, link: str) -> None:
+    texto = (
+        "Olá,\n\n"
+        "Obrigado por criar a sua conta no Águia Audio Recorder.\n"
+        f"Confirme o seu e-mail abrindo este link (válido durante 7 dias):\n\n{link}\n\n"
+        "Assim pode recuperar a conta se um dia esquecer a senha.\n"
+        "Se não criou esta conta, ignore este e-mail.\n\n"
+        "Águia Audio Recorder\n"
+    )
+    html = (
+        "<p>Olá,</p>"
+        "<p>Obrigado por criar a sua conta no Águia Audio Recorder.</p>"
+        f'<p><a href="{link}">Confirmar o meu e-mail</a> (link válido durante 7 dias)</p>'
+        "<p>Assim pode recuperar a conta se um dia esquecer a senha.</p>"
+        "<p>Se não criou esta conta, ignore este e-mail.</p>"
+        "<p>Águia Audio Recorder</p>"
+    )
+    enviar_email(para, "Confirme o seu e-mail no Águia", texto, html)
+
+
+@router.post("/confirmar", dependencies=[Depends(verificar_origem)])
+def confirmar(
+    dados: TokenEmail,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, str]:
+    _limitar(request)
+    pedido = db.scalar(select(Confirmacao).where(Confirmacao.token_hash == _hash_token(dados.token)))
+    conta = db.get(Conta, pedido.conta_id) if pedido else None
+    if conta is not None and conta.email_verificado:
+        return {"email": conta.email}  # abrir o link duas vezes não é erro
+    if pedido is None or conta is None or pedido.usada_em is not None or _utc(pedido.expira_em) < datetime.now(UTC):
+        raise HTTPException(400, "Este link de confirmação já não é válido. Peça um novo depois de entrar.")
+    conta.email_verificado = True
+    pedido.usada_em = datetime.now(UTC)
+    db.commit()
+    return {"email": conta.email}
+
+
+@router.post("/reenviar-confirmacao", status_code=202, dependencies=[Depends(verificar_origem)])
+def reenviar_confirmacao(
+    request: Request,
+    tarefas: BackgroundTasks,
+    conta: Annotated[Conta, Depends(conta_atual)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, str]:
+    _limitar(request)
+    if conta.email_verificado:
+        return {"mensagem": "O seu e-mail já está confirmado."}
+    recente = db.scalar(
+        select(Confirmacao).where(
+            Confirmacao.conta_id == conta.id,
+            Confirmacao.usada_em.is_(None),
+            Confirmacao.criada_em > datetime.now(UTC) - INTERVALO_RECUPERACAO,
+        )
+    )
+    if recente is None:
+        tarefas.add_task(_email_confirmacao, conta.email, criar_link_confirmacao(db, conta))
+    return {"mensagem": f"Enviámos um novo link de confirmação para {conta.email}."}
