@@ -100,6 +100,52 @@ const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
     );
 };
 
+const Passo: React.FC<{ titulo: string; children: React.ReactNode }> = ({ titulo, children }) => (
+    <div className="space-y-1">
+        <div className="font-medium text-slate-200">{titulo}</div>
+        <div className="text-slate-400">{children}</div>
+    </div>
+);
+
+// Enquanto o instalador não for assinado, o browser e o Windows avisam.
+// Estes passos explicam como continuar com segurança.
+const AjudaInstalacao: React.FC = () => (
+    <details className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+        <summary className="cursor-pointer font-medium text-amber-300">
+            O browser ou o Windows mostraram um aviso? Veja como continuar
+        </summary>
+        <div className="mt-3 space-y-3">
+            <p className="text-slate-400">
+                Os avisos aparecem porque o instalador do Águia é novo e ainda não tem assinatura
+                digital. O ficheiro vem do repositório oficial do Águia no GitHub e o instalador
+                confirma a integridade do motor antes de o instalar.
+            </p>
+            <Passo titulo="1. O browser diz que o ficheiro não é transferido com frequência">
+                <b>Chrome:</b> na lista de transferências, clique nos três pontos ao lado do
+                ficheiro e escolha <b>Manter</b>. <b>Edge:</b> clique nos três pontos (…), depois
+                em <b>Manter</b> e em <b>Mostrar mais</b> → <b>Manter mesmo assim</b>.
+            </Passo>
+            <Passo titulo='2. O Windows mostra "O Windows protegeu o computador"'>
+                Clique em <b>Mais informações</b> e depois no botão <b>Executar mesmo assim</b>.
+                Confirme que o nome da aplicação é <b>AguiaMotor-Setup.exe</b>.
+            </Passo>
+            <Passo titulo="3. O antivírus pergunta se pode abrir o ficheiro">
+                Escolha permitir. Se o antivírus o tiver bloqueado, restaure o ficheiro a partir da
+                quarentena ou adicione-o às exceções e abra-o de novo.
+            </Passo>
+            <Passo titulo="4. O browser pergunta se este site pode aceder à rede local">
+                Escolha <b>Permitir</b>. É assim que esta página fala com o motor instalado no seu
+                PC (endereço 127.0.0.1). Nada sai do seu computador.
+            </Passo>
+            <Passo titulo="5. Instalou mas a página não avança">
+                Procure o ícone do Águia junto ao relógio do Windows. Se não estiver lá, abra
+                <b> Aguia - Motor de gravacao</b> no menu Iniciar e clique em
+                <b> Já instalei, verificar de novo</b>. Funciona no Chrome, Edge e Firefox, em Windows.
+            </Passo>
+        </div>
+    </details>
+);
+
 const InstalarMotor: React.FC<{ aVerificar: boolean; verificar: () => void; sair: () => void }> = ({
     aVerificar, verificar, sair,
 }) => (
@@ -119,19 +165,14 @@ const InstalarMotor: React.FC<{ aVerificar: boolean; verificar: () => void; sair
         </a>
         <p className="text-xs text-slate-500">
             Não precisa de permissões de administrador. O motor arranca com o Windows e fica no
-            canto da barra de tarefas. Se o Windows mostrar "O Windows protegeu o computador",
-            clique em "Mais informações" e depois em "Executar mesmo assim". Se já tem o Águia
-            desktop instalado, basta abri-lo: o site também funciona com ele.
+            canto da barra de tarefas. Se já tem o Águia desktop instalado, basta abri-lo: o site
+            também funciona com ele.
         </p>
+        <AjudaInstalacao />
         <button type="button" onClick={verificar} disabled={aVerificar}
             className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-900 disabled:opacity-50">
             {aVerificar ? 'A procurar o motor…' : 'Já instalei, verificar de novo'}
         </button>
-        <p className="text-xs text-slate-500">
-            Se o browser perguntar se este site pode aceder a dispositivos na rede local, escolha
-            Permitir: é assim que o site fala com o motor no seu PC. Funciona no Chrome, Edge e
-            Firefox, em Windows.
-        </p>
         <button type="button" onClick={sair} className="text-xs underline text-slate-500">
             Terminar sessão
         </button>
