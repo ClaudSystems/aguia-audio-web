@@ -9,6 +9,9 @@ import App from '../App';
 import { api, Conta } from './api';
 import { INSTALADOR_URL, motorVersao } from './motor';
 import { Privacidade, Termos } from './Legal';
+import GravadorRapido from './navegador/GravadorRapido';
+import { suportaGravacao } from './navegador/gravador';
+import { suportaPastas } from './navegador/pasta';
 
 const Moldura: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     <div className="min-h-screen bg-[#070a12] text-slate-300 flex items-center justify-center px-4 py-10">
@@ -179,6 +182,49 @@ const InstalarMotor: React.FC<{ aVerificar: boolean; verificar: () => void; sair
     </div>
 );
 
+const ESCOLHA = 'aguia.modo.v1';
+type Modo = 'navegador' | 'motor';
+function lerModo(): Modo | null {
+    try {
+        const m = localStorage.getItem(ESCOLHA);
+        return m === 'navegador' || m === 'motor' ? m : null;
+    } catch {
+        return null;
+    }
+}
+function guardarModo(m: Modo) {
+    try { localStorage.setItem(ESCOLHA, m); } catch { /* ignorar */ }
+}
+
+const EscolherModo: React.FC<{ escolher: (m: Modo) => void; sair: () => void }> = ({ escolher, sair }) => {
+    const podeNavegador = suportaGravacao() && suportaPastas();
+    return (
+        <div className="space-y-4">
+            <h2 className="text-lg font-semibold text-slate-100">Como quer gravar?</h2>
+            <button type="button" disabled={!podeNavegador} onClick={() => escolher('navegador')}
+                className="w-full text-left rounded-xl border border-emerald-600/60 bg-emerald-600/10 p-4 hover:bg-emerald-600/20 disabled:opacity-50">
+                <div className="font-semibold text-slate-100">Gravar já, sem instalar</div>
+                <div className="text-sm text-slate-400 mt-1">
+                    Grava no browser o som do PC ou o microfone e guarda as faixas numa pasta sua, divididas nos
+                    silêncios. Ideal para começar.
+                </div>
+                {!podeNavegador && (
+                    <div className="text-xs text-amber-300 mt-2">Disponível no Chrome e no Edge, em computador.</div>
+                )}
+            </button>
+            <button type="button" onClick={() => escolher('motor')}
+                className="w-full text-left rounded-xl border border-slate-700 bg-slate-950/80 p-4 hover:bg-slate-900">
+                <div className="font-semibold text-slate-100">Funções completas: instalar o motor</div>
+                <div className="text-sm text-slate-400 mt-1">
+                    Um pequeno programa no PC: EQ, harmonização de volume, MP3, gravação com o browser fechado e
+                    arranque com o Windows.
+                </div>
+            </button>
+            <button type="button" onClick={sair} className="text-xs underline text-slate-500">Terminar sessão</button>
+        </div>
+    );
+};
+
 const BarraConta: React.FC<{ conta: Conta; sair: () => void }> = ({ conta, sair }) => (
     <div className="bg-slate-950 border-b border-slate-800/60 text-xs text-slate-400 px-4 py-1 flex justify-end gap-3">
         <span>{conta.email}</span>
@@ -193,6 +239,8 @@ export default function Portao() {
     const [conta, setConta] = useState<Conta | null | undefined>(undefined);
     const [motor, setMotor] = useState<string | null | undefined>(undefined);
     const [aVerificar, setAVerificar] = useState(false);
+    const [modo, setModo] = useState<Modo | null>(lerModo);
+    const escolherModo = useCallback((m: Modo) => { guardarModo(m); setModo(m); }, []);
 
     useEffect(() => {
         if (caminho === '/privacidade' || caminho === '/termos') return;
@@ -205,14 +253,15 @@ export default function Portao() {
         setAVerificar(false);
     }, []);
 
-    // Com sessão: procurar o motor; se faltar, tentar de novo a cada 3 s.
+    // Com sessão e no modo motor: procurar o motor; se faltar, tentar de novo a cada 3 s.
+    // No modo browser não se chama 127.0.0.1 (evita o pedido de "rede local" sem motivo).
     useEffect(() => {
-        if (!conta) return;
+        if (!conta || modo !== 'motor') return;
         if (motor === undefined) { verificar(); return; }
         if (motor !== null) return;
         const t = setInterval(verificar, 3000);
         return () => clearInterval(t);
-    }, [conta, motor, verificar]);
+    }, [conta, modo, motor, verificar]);
 
     const sair = useCallback(async () => {
         await api('/auth/sair', { metodo: 'POST' }).catch(() => undefined);
@@ -225,9 +274,26 @@ export default function Portao() {
 
     if (conta === undefined) return <Moldura><p className="text-sm">A carregar…</p></Moldura>;
     if (conta === null) return <Moldura><Entrada aoEntrar={setConta} /></Moldura>;
+    if (modo === null) return <Moldura><EscolherModo escolher={escolherModo} sair={sair} /></Moldura>;
+    if (modo === 'navegador') {
+        return (
+            <>
+                <BarraConta conta={conta} sair={sair} />
+                <GravadorRapido instalarMotor={() => escolherModo('motor')} />
+            </>
+        );
+    }
     if (motor === undefined) return <Moldura><p className="text-sm">A procurar o motor de gravação…</p></Moldura>;
     if (motor === null) {
-        return <Moldura><InstalarMotor aVerificar={aVerificar} verificar={verificar} sair={sair} /></Moldura>;
+        return (
+            <Moldura>
+                <InstalarMotor aVerificar={aVerificar} verificar={verificar} sair={sair} />
+                <button type="button" onClick={() => escolherModo('navegador')}
+                    className="text-xs underline text-slate-500">
+                    Prefiro gravar já, sem instalar
+                </button>
+            </Moldura>
+        );
     }
 
     return (
