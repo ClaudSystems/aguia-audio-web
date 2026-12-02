@@ -110,16 +110,18 @@ const InstalarMotor: React.FC<{ aVerificar: boolean; verificar: () => void; sair
             guarda o áudio; o site só o comanda.
         </p>
         <ol className="list-decimal pl-5 space-y-1 text-sm">
-            <li>Descarregue o instalador do motor (AguiaMotor-Setup.exe) e abra-o.</li>
-            <li>Aceite a instalação quando o Windows pedir. Não precisa de permissões de administrador.</li>
+            <li>Descarregue o instalador e abra-o (fica na barra de transferências do browser).</li>
+            <li>Não há perguntas: ele descarrega o motor, instala-o e arranca-o sozinho, em cerca de um minuto.</li>
             <li>Volte a esta página. Ela continua sozinha quando o motor arrancar.</li>
         </ol>
         <a className={`${botao} block text-center`} href={INSTALADOR_URL}>
             Descarregar o instalador
         </a>
         <p className="text-xs text-slate-500">
-            O motor arranca sozinho com o Windows e fica no canto da barra de tarefas. Se já tem o
-            Águia desktop instalado, basta abri-lo: o site também funciona com ele.
+            Não precisa de permissões de administrador. O motor arranca com o Windows e fica no
+            canto da barra de tarefas. Se o Windows mostrar "O Windows protegeu o computador",
+            clique em "Mais informações" e depois em "Executar mesmo assim". Se já tem o Águia
+            desktop instalado, basta abri-lo: o site também funciona com ele.
         </p>
         <button type="button" onClick={verificar} disabled={aVerificar}
             className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-900 disabled:opacity-50">
