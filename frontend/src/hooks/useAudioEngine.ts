@@ -20,6 +20,10 @@ import * as fx from '../services/playbackFx';
 const WS_URL = 'ws://127.0.0.1:8000/ws';
 const API_URL = 'http://127.0.0.1:8000';
 
+// Modo browser (sem motor, site aar.kwanga.cc): as faixas vêm da pasta escolhida no browser.
+const urlNavegador = (nome: string): string | undefined =>
+    (window as unknown as { __aguiaUrlAudio?: (n: string) => string | undefined }).__aguiaUrlAudio?.(nome);
+
 export function useAudioEngine(rootDirectoryParam: string = '') {
     const [recordingState, setRecordingState] = useState<RecordingState>('idle');
     const [recordingMode, setRecordingMode] = useState<RecordingMode>('auto_split');
@@ -287,6 +291,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                                 path: t.folder || 'main',
                                 duration: t.duration || 0,
                                 gainDb: t.gain_db ?? null,
+                                blobUrl: urlNavegador(t.filename),
                             }));
                             setTracks(mappedTracks);
                             if (mappedTracks.length > 0) setLastRecording(mappedTracks[0]);
@@ -365,6 +370,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                                 created: payload.created || new Date().toISOString(),
                                 path: activeFolder,
                                 duration: payload.duration || 0,
+                                blobUrl: urlNavegador(payload.filename),
                             };
                             setTracks((prev) => [newTrack, ...prev]);
                             setLastRecording(newTrack);
@@ -645,7 +651,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         setPlaybackTime(0);
         setPlaybackDuration(track.duration || 0);
 
-        const audioUrl = API_URL + '/api/audio/' + encodeURIComponent(track.filename);
+        const audioUrl = urlNavegador(track.filename) ?? API_URL + '/api/audio/' + encodeURIComponent(track.filename);
         const audio = new Audio();
         audio.crossOrigin = 'anonymous'; // necessario para o Web Audio (EQ da reproducao)
         audio.src = audioUrl;

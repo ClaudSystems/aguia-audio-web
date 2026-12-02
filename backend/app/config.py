@@ -12,6 +12,13 @@ class Settings(BaseSettings):
     aguia_public_origin: str = "http://localhost:5173"
     database_url: str = "sqlite:///./aguia-dev.db"
 
+    # E-mail (recuperação de conta). Sem SMTP_HOST, nada é enviado.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "Águia Audio Recorder <nao-responder@kwanga.cc>"
+
     @property
     def is_production(self) -> bool:
         return self.aguia_env == "production"

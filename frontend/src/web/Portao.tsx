@@ -9,9 +9,12 @@ import App from '../App';
 import { api, Conta } from './api';
 import { INSTALADOR_URL, motorVersao } from './motor';
 import { Privacidade, Termos } from './Legal';
-import GravadorRapido from './navegador/GravadorRapido';
-import { suportaGravacao } from './navegador/gravador';
+import { BarraNavegador } from './navegador/BarraNavegador';
+import { instalarMotorNavegador } from './navegador/motorNavegador';
 import { suportaPastas } from './navegador/pasta';
+
+const suportaGravacao = (): boolean =>
+    typeof AudioWorkletNode !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
 const Moldura: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     <div className="min-h-screen bg-[#070a12] text-slate-300 flex items-center justify-center px-4 py-10">
@@ -37,7 +40,107 @@ const campo =
 const botao =
     'w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2 font-medium text-white';
 
+// ─── Recuperação de conta ──────────────────────────────────────────────────
+const EsqueciSenha: React.FC<{ emailInicial: string; voltar: () => void }> = ({ emailInicial, voltar }) => {
+    const [email, setEmail] = useState(emailInicial);
+    const [mensagem, setMensagem] = useState('');
+    const [erro, setErro] = useState('');
+    const [aEnviar, setAEnviar] = useState(false);
+
+    async function enviar(e: React.FormEvent) {
+        e.preventDefault();
+        setErro('');
+        setAEnviar(true);
+        try {
+            const r = await api<{ mensagem: string }>('/auth/recuperar', { metodo: 'POST', corpo: { email } });
+            setMensagem(r.mensagem);
+        } catch (err) {
+            setErro((err as Error).message);
+        } finally {
+            setAEnviar(false);
+        }
+    }
+
+    return (
+        <form onSubmit={enviar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+            <h2 className="text-lg font-semibold text-slate-100">Esqueci a senha</h2>
+            {mensagem ? (
+                <>
+                    <p className="text-sm text-emerald-300">{mensagem}</p>
+                    <p className="text-sm text-slate-400">
+                        O link é válido durante 1 hora. Se não o encontrar, veja também a pasta de spam.
+                    </p>
+                </>
+            ) : (
+                <>
+                    <p className="text-sm text-slate-400">
+                        Escreva o e-mail da sua conta. Enviamos um link para criar uma nova senha.
+                    </p>
+                    <label className="block space-y-1 text-sm">
+                        <span>E-mail</span>
+                        <input className={campo} type="email" required autoComplete="email"
+                            value={email} onChange={(e) => setEmail(e.target.value)} />
+                    </label>
+                    {erro && <p role="alert" className="text-sm text-red-400">{erro}</p>}
+                    <button type="submit" className={botao} disabled={aEnviar}>Enviar link</button>
+                </>
+            )}
+            <button type="button" className="text-sm underline text-emerald-400" onClick={voltar}>
+                Voltar a entrar
+            </button>
+        </form>
+    );
+};
+
+const NovaSenha: React.FC<{ token: string; aoEntrar: (c: Conta) => void }> = ({ token, aoEntrar }) => {
+    const [senha, setSenha] = useState('');
+    const [repetir, setRepetir] = useState('');
+    const [erro, setErro] = useState('');
+    const [aEnviar, setAEnviar] = useState(false);
+
+    async function enviar(e: React.FormEvent) {
+        e.preventDefault();
+        setErro('');
+        if (senha !== repetir) {
+            setErro('As duas senhas não são iguais.');
+            return;
+        }
+        setAEnviar(true);
+        try {
+            const conta = await api<Conta>('/auth/nova-senha', { metodo: 'POST', corpo: { token, senha } });
+            window.history.replaceState(null, '', '/');
+            aoEntrar(conta);
+        } catch (err) {
+            setErro((err as Error).message);
+        } finally {
+            setAEnviar(false);
+        }
+    }
+
+    return (
+        <form onSubmit={enviar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+            <h2 className="text-lg font-semibold text-slate-100">Nova senha</h2>
+            <label className="block space-y-1 text-sm">
+                <span>Nova senha (pelo menos 8 caracteres)</span>
+                <input className={campo} type="password" required minLength={8} autoComplete="new-password"
+                    value={senha} onChange={(e) => setSenha(e.target.value)} />
+            </label>
+            <label className="block space-y-1 text-sm">
+                <span>Repetir a nova senha</span>
+                <input className={campo} type="password" required minLength={8} autoComplete="new-password"
+                    value={repetir} onChange={(e) => setRepetir(e.target.value)} />
+            </label>
+            {erro && <p role="alert" className="text-sm text-red-400">{erro}</p>}
+            <button type="submit" className={botao} disabled={aEnviar}>Guardar e entrar</button>
+            <p className="text-xs text-slate-500">
+                Ao guardar, as sessões abertas noutros computadores terminam.
+            </p>
+        </form>
+    );
+};
+
 const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
+    const [esqueci, setEsqueci] = useState(false);
     const [registar, setRegistar] = useState(false);
     const [email, setEmail] = useState('');
     const [senha, setSenha] = useState('');
@@ -64,6 +167,8 @@ const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
         }
     }
 
+    if (esqueci) return <EsqueciSenha emailInicial={email} voltar={() => setEsqueci(false)} />;
+
     return (
         <form onSubmit={enviar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
             <h2 className="text-lg font-semibold text-slate-100">{registar ? 'Criar conta' : 'Entrar'}</h2>
@@ -78,6 +183,12 @@ const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
                     autoComplete={registar ? 'new-password' : 'current-password'}
                     value={senha} onChange={(e) => setSenha(e.target.value)} />
             </label>
+            {!registar && (
+                <button type="button" className="text-sm underline text-slate-400 hover:text-slate-200 -mt-2"
+                    onClick={() => { setEsqueci(true); setErro(''); }}>
+                    Esqueci a senha
+                </button>
+            )}
             {registar && (
                 <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" className="mt-1" checked={termos}
@@ -205,8 +316,8 @@ const EscolherModo: React.FC<{ escolher: (m: Modo) => void; sair: () => void }> 
                 className="w-full text-left rounded-xl border border-emerald-600/60 bg-emerald-600/10 p-4 hover:bg-emerald-600/20 disabled:opacity-50">
                 <div className="font-semibold text-slate-100">Gravar já, sem instalar</div>
                 <div className="text-sm text-slate-400 mt-1">
-                    Grava no browser o som do PC ou o microfone e guarda as faixas numa pasta sua, divididas nos
-                    silêncios. Ideal para começar.
+                    A mesma consola da app desktop, a correr no browser: grava o som do PC ou o microfone em MP3
+                    numa pasta sua, dividido nos silêncios. Ideal para começar.
                 </div>
                 {!podeNavegador && (
                     <div className="text-xs text-amber-300 mt-2">Disponível no Chrome e no Edge, em computador.</div>
@@ -216,8 +327,8 @@ const EscolherModo: React.FC<{ escolher: (m: Modo) => void; sair: () => void }> 
                 className="w-full text-left rounded-xl border border-slate-700 bg-slate-950/80 p-4 hover:bg-slate-900">
                 <div className="font-semibold text-slate-100">Funções completas: instalar o motor</div>
                 <div className="text-sm text-slate-400 mt-1">
-                    Um pequeno programa no PC: EQ, harmonização de volume, MP3, gravação com o browser fechado e
-                    arranque com o Windows.
+                    Um pequeno programa no PC: EQ, harmonização de volume, cortar faixas, versão Pro, gravação com
+                    o browser fechado e arranque com o Windows.
                 </div>
             </button>
             <button type="button" onClick={sair} className="text-xs underline text-slate-500">Terminar sessão</button>
@@ -235,12 +346,17 @@ const BarraConta: React.FC<{ conta: Conta; sair: () => void }> = ({ conta, sair 
 );
 
 export default function Portao() {
-    const caminho = window.location.pathname;
+    const [caminho, setCaminho] = useState(window.location.pathname);
     const [conta, setConta] = useState<Conta | null | undefined>(undefined);
     const [motor, setMotor] = useState<string | null | undefined>(undefined);
     const [aVerificar, setAVerificar] = useState(false);
     const [modo, setModo] = useState<Modo | null>(lerModo);
-    const escolherModo = useCallback((m: Modo) => { guardarModo(m); setModo(m); }, []);
+    const escolherModo = useCallback((m: Modo) => {
+        guardarModo(m);
+        // O modo browser substitui o acesso ao motor nesta página; para sair dele, recarregar.
+        if (modo === 'navegador' && m !== 'navegador') window.location.reload();
+        else setModo(m);
+    }, [modo]);
 
     useEffect(() => {
         if (caminho === '/privacidade' || caminho === '/termos') return;
@@ -273,13 +389,18 @@ export default function Portao() {
     if (caminho === '/termos') return <Termos />;
 
     if (conta === undefined) return <Moldura><p className="text-sm">A carregar…</p></Moldura>;
+    if (caminho === '/recuperar' && conta !== undefined) {
+        const token = new URLSearchParams(window.location.search).get('token') ?? '';
+        return <Moldura><NovaSenha token={token} aoEntrar={(c) => { setConta(c); setCaminho('/'); }} /></Moldura>;
+    }
     if (conta === null) return <Moldura><Entrada aoEntrar={setConta} /></Moldura>;
     if (modo === null) return <Moldura><EscolherModo escolher={escolherModo} sair={sair} /></Moldura>;
     if (modo === 'navegador') {
+        const motorNavegador = instalarMotorNavegador();
         return (
             <>
-                <BarraConta conta={conta} sair={sair} />
-                <GravadorRapido instalarMotor={() => escolherModo('motor')} />
+                <BarraNavegador motor={motorNavegador} email={conta.email} sair={sair} instalarMotor={() => escolherModo('motor')} />
+                <App />
             </>
         );
     }

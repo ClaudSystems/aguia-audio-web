@@ -1,7 +1,7 @@
 {
   "name": "aguia-audio-web-frontend",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
+    "@breezystack/lamejs": "^1.2.7",
     "@tailwindcss/vite": "^4.3.3",
     "antd": "^6.6.2",
     "lucide-react": "^0.263.1",
