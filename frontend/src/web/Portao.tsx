@@ -9,6 +9,9 @@ import App from '../App';
 import { api, Conta } from './api';
 import { INSTALADOR_URL, motorVersao } from './motor';
 import { Privacidade, Termos } from './Legal';
+import GravadorRapido from './navegador/GravadorRapido';
+import { suportaGravacao } from './navegador/gravador';
+import { suportaPastas } from './navegador/pasta';
 
 const Moldura: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     <div className="min-h-screen bg-[#070a12] text-slate-300 flex items-center justify-center px-4 py-10">
@@ -100,6 +103,52 @@ const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
     );
 };
 
+const Passo: React.FC<{ titulo: string; children: React.ReactNode }> = ({ titulo, children }) => (
+    <div className="space-y-1">
+        <div className="font-medium text-slate-200">{titulo}</div>
+        <div className="text-slate-400">{children}</div>
+    </div>
+);
+
+// Enquanto o instalador não for assinado, o browser e o Windows avisam.
+// Estes passos explicam como continuar com segurança.
+const AjudaInstalacao: React.FC = () => (
+    <details className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+        <summary className="cursor-pointer font-medium text-amber-300">
+            O browser ou o Windows mostraram um aviso? Veja como continuar
+        </summary>
+        <div className="mt-3 space-y-3">
+            <p className="text-slate-400">
+                Os avisos aparecem porque o instalador do Águia é novo e ainda não tem assinatura
+                digital. O ficheiro vem do repositório oficial do Águia no GitHub e o instalador
+                confirma a integridade do motor antes de o instalar.
+            </p>
+            <Passo titulo="1. O browser diz que o ficheiro não é transferido com frequência">
+                <b>Chrome:</b> na lista de transferências, clique nos três pontos ao lado do
+                ficheiro e escolha <b>Manter</b>. <b>Edge:</b> clique nos três pontos (…), depois
+                em <b>Manter</b> e em <b>Mostrar mais</b> → <b>Manter mesmo assim</b>.
+            </Passo>
+            <Passo titulo='2. O Windows mostra "O Windows protegeu o computador"'>
+                Clique em <b>Mais informações</b> e depois no botão <b>Executar mesmo assim</b>.
+                Confirme que o nome da aplicação é <b>AguiaMotor-Setup.exe</b>.
+            </Passo>
+            <Passo titulo="3. O antivírus pergunta se pode abrir o ficheiro">
+                Escolha permitir. Se o antivírus o tiver bloqueado, restaure o ficheiro a partir da
+                quarentena ou adicione-o às exceções e abra-o de novo.
+            </Passo>
+            <Passo titulo="4. O browser pergunta se este site pode aceder à rede local">
+                Escolha <b>Permitir</b>. É assim que esta página fala com o motor instalado no seu
+                PC (endereço 127.0.0.1). Nada sai do seu computador.
+            </Passo>
+            <Passo titulo="5. Instalou mas a página não avança">
+                Procure o ícone do Águia junto ao relógio do Windows. Se não estiver lá, abra
+                <b> Aguia - Motor de gravacao</b> no menu Iniciar e clique em
+                <b> Já instalei, verificar de novo</b>. Funciona no Chrome, Edge e Firefox, em Windows.
+            </Passo>
+        </div>
+    </details>
+);
+
 const InstalarMotor: React.FC<{ aVerificar: boolean; verificar: () => void; sair: () => void }> = ({
     aVerificar, verificar, sair,
 }) => (
@@ -110,27 +159,71 @@ const InstalarMotor: React.FC<{ aVerificar: boolean; verificar: () => void; sair
             guarda o áudio; o site só o comanda.
         </p>
         <ol className="list-decimal pl-5 space-y-1 text-sm">
-            <li>Descarregue o instalador e abra-o.</li>
-            <li>Aceite a instalação quando o Windows pedir.</li>
+            <li>Descarregue o instalador e abra-o (fica na barra de transferências do browser).</li>
+            <li>Não há perguntas: ele descarrega o motor, instala-o e arranca-o sozinho, em cerca de um minuto.</li>
             <li>Volte a esta página. Ela continua sozinha quando o motor arrancar.</li>
         </ol>
-        <a className={`${botao} block text-center`} href={INSTALADOR_URL} target="_blank" rel="noreferrer">
+        <a className={`${botao} block text-center`} href={INSTALADOR_URL}>
             Descarregar o instalador
         </a>
+        <p className="text-xs text-slate-500">
+            Não precisa de permissões de administrador. O motor arranca com o Windows e fica no
+            canto da barra de tarefas. Se já tem o Águia desktop instalado, basta abri-lo: o site
+            também funciona com ele.
+        </p>
+        <AjudaInstalacao />
         <button type="button" onClick={verificar} disabled={aVerificar}
             className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-900 disabled:opacity-50">
             {aVerificar ? 'A procurar o motor…' : 'Já instalei, verificar de novo'}
         </button>
-        <p className="text-xs text-slate-500">
-            Se o browser perguntar se este site pode aceder a dispositivos na rede local, escolha
-            Permitir: é assim que o site fala com o motor no seu PC. Funciona no Chrome, Edge e
-            Firefox, em Windows.
-        </p>
         <button type="button" onClick={sair} className="text-xs underline text-slate-500">
             Terminar sessão
         </button>
     </div>
 );
+
+const ESCOLHA = 'aguia.modo.v1';
+type Modo = 'navegador' | 'motor';
+function lerModo(): Modo | null {
+    try {
+        const m = localStorage.getItem(ESCOLHA);
+        return m === 'navegador' || m === 'motor' ? m : null;
+    } catch {
+        return null;
+    }
+}
+function guardarModo(m: Modo) {
+    try { localStorage.setItem(ESCOLHA, m); } catch { /* ignorar */ }
+}
+
+const EscolherModo: React.FC<{ escolher: (m: Modo) => void; sair: () => void }> = ({ escolher, sair }) => {
+    const podeNavegador = suportaGravacao() && suportaPastas();
+    return (
+        <div className="space-y-4">
+            <h2 className="text-lg font-semibold text-slate-100">Como quer gravar?</h2>
+            <button type="button" disabled={!podeNavegador} onClick={() => escolher('navegador')}
+                className="w-full text-left rounded-xl border border-emerald-600/60 bg-emerald-600/10 p-4 hover:bg-emerald-600/20 disabled:opacity-50">
+                <div className="font-semibold text-slate-100">Gravar já, sem instalar</div>
+                <div className="text-sm text-slate-400 mt-1">
+                    Grava no browser o som do PC ou o microfone e guarda as faixas numa pasta sua, divididas nos
+                    silêncios. Ideal para começar.
+                </div>
+                {!podeNavegador && (
+                    <div className="text-xs text-amber-300 mt-2">Disponível no Chrome e no Edge, em computador.</div>
+                )}
+            </button>
+            <button type="button" onClick={() => escolher('motor')}
+                className="w-full text-left rounded-xl border border-slate-700 bg-slate-950/80 p-4 hover:bg-slate-900">
+                <div className="font-semibold text-slate-100">Funções completas: instalar o motor</div>
+                <div className="text-sm text-slate-400 mt-1">
+                    Um pequeno programa no PC: EQ, harmonização de volume, MP3, gravação com o browser fechado e
+                    arranque com o Windows.
+                </div>
+            </button>
+            <button type="button" onClick={sair} className="text-xs underline text-slate-500">Terminar sessão</button>
+        </div>
+    );
+};
 
 const BarraConta: React.FC<{ conta: Conta; sair: () => void }> = ({ conta, sair }) => (
     <div className="bg-slate-950 border-b border-slate-800/60 text-xs text-slate-400 px-4 py-1 flex justify-end gap-3">
@@ -146,6 +239,8 @@ export default function Portao() {
     const [conta, setConta] = useState<Conta | null | undefined>(undefined);
     const [motor, setMotor] = useState<string | null | undefined>(undefined);
     const [aVerificar, setAVerificar] = useState(false);
+    const [modo, setModo] = useState<Modo | null>(lerModo);
+    const escolherModo = useCallback((m: Modo) => { guardarModo(m); setModo(m); }, []);
 
     useEffect(() => {
         if (caminho === '/privacidade' || caminho === '/termos') return;
@@ -158,14 +253,15 @@ export default function Portao() {
         setAVerificar(false);
     }, []);
 
-    // Com sessão: procurar o motor; se faltar, tentar de novo a cada 3 s.
+    // Com sessão e no modo motor: procurar o motor; se faltar, tentar de novo a cada 3 s.
+    // No modo browser não se chama 127.0.0.1 (evita o pedido de "rede local" sem motivo).
     useEffect(() => {
-        if (!conta) return;
+        if (!conta || modo !== 'motor') return;
         if (motor === undefined) { verificar(); return; }
         if (motor !== null) return;
         const t = setInterval(verificar, 3000);
         return () => clearInterval(t);
-    }, [conta, motor, verificar]);
+    }, [conta, modo, motor, verificar]);
 
     const sair = useCallback(async () => {
         await api('/auth/sair', { metodo: 'POST' }).catch(() => undefined);
@@ -178,9 +274,26 @@ export default function Portao() {
 
     if (conta === undefined) return <Moldura><p className="text-sm">A carregar…</p></Moldura>;
     if (conta === null) return <Moldura><Entrada aoEntrar={setConta} /></Moldura>;
+    if (modo === null) return <Moldura><EscolherModo escolher={escolherModo} sair={sair} /></Moldura>;
+    if (modo === 'navegador') {
+        return (
+            <>
+                <BarraConta conta={conta} sair={sair} />
+                <GravadorRapido instalarMotor={() => escolherModo('motor')} />
+            </>
+        );
+    }
     if (motor === undefined) return <Moldura><p className="text-sm">A procurar o motor de gravação…</p></Moldura>;
     if (motor === null) {
-        return <Moldura><InstalarMotor aVerificar={aVerificar} verificar={verificar} sair={sair} /></Moldura>;
+        return (
+            <Moldura>
+                <InstalarMotor aVerificar={aVerificar} verificar={verificar} sair={sair} />
+                <button type="button" onClick={() => escolherModo('navegador')}
+                    className="text-xs underline text-slate-500">
+                    Prefiro gravar já, sem instalar
+                </button>
+            </Moldura>
+        );
     }
 
     return (
