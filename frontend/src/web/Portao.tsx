@@ -9,9 +9,12 @@ import App from '../App';
 import { api, Conta } from './api';
 import { INSTALADOR_URL, motorVersao } from './motor';
 import { Privacidade, Termos } from './Legal';
-import GravadorRapido from './navegador/GravadorRapido';
-import { suportaGravacao } from './navegador/gravador';
+import { BarraNavegador } from './navegador/BarraNavegador';
+import { instalarMotorNavegador } from './navegador/motorNavegador';
 import { suportaPastas } from './navegador/pasta';
+
+const suportaGravacao = (): boolean =>
+    typeof AudioWorkletNode !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
 const Moldura: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     <div className="min-h-screen bg-[#070a12] text-slate-300 flex items-center justify-center px-4 py-10">
@@ -205,8 +208,8 @@ const EscolherModo: React.FC<{ escolher: (m: Modo) => void; sair: () => void }> 
                 className="w-full text-left rounded-xl border border-emerald-600/60 bg-emerald-600/10 p-4 hover:bg-emerald-600/20 disabled:opacity-50">
                 <div className="font-semibold text-slate-100">Gravar já, sem instalar</div>
                 <div className="text-sm text-slate-400 mt-1">
-                    Grava no browser o som do PC ou o microfone e guarda as faixas numa pasta sua, divididas nos
-                    silêncios. Ideal para começar.
+                    A mesma consola da app desktop, a correr no browser: grava o som do PC ou o microfone em MP3
+                    numa pasta sua, dividido nos silêncios. Ideal para começar.
                 </div>
                 {!podeNavegador && (
                     <div className="text-xs text-amber-300 mt-2">Disponível no Chrome e no Edge, em computador.</div>
@@ -216,8 +219,8 @@ const EscolherModo: React.FC<{ escolher: (m: Modo) => void; sair: () => void }> 
                 className="w-full text-left rounded-xl border border-slate-700 bg-slate-950/80 p-4 hover:bg-slate-900">
                 <div className="font-semibold text-slate-100">Funções completas: instalar o motor</div>
                 <div className="text-sm text-slate-400 mt-1">
-                    Um pequeno programa no PC: EQ, harmonização de volume, MP3, gravação com o browser fechado e
-                    arranque com o Windows.
+                    Um pequeno programa no PC: EQ, harmonização de volume, cortar faixas, versão Pro, gravação com
+                    o browser fechado e arranque com o Windows.
                 </div>
             </button>
             <button type="button" onClick={sair} className="text-xs underline text-slate-500">Terminar sessão</button>
@@ -240,7 +243,12 @@ export default function Portao() {
     const [motor, setMotor] = useState<string | null | undefined>(undefined);
     const [aVerificar, setAVerificar] = useState(false);
     const [modo, setModo] = useState<Modo | null>(lerModo);
-    const escolherModo = useCallback((m: Modo) => { guardarModo(m); setModo(m); }, []);
+    const escolherModo = useCallback((m: Modo) => {
+        guardarModo(m);
+        // O modo browser substitui o acesso ao motor nesta página; para sair dele, recarregar.
+        if (modo === 'navegador' && m !== 'navegador') window.location.reload();
+        else setModo(m);
+    }, [modo]);
 
     useEffect(() => {
         if (caminho === '/privacidade' || caminho === '/termos') return;
@@ -276,10 +284,11 @@ export default function Portao() {
     if (conta === null) return <Moldura><Entrada aoEntrar={setConta} /></Moldura>;
     if (modo === null) return <Moldura><EscolherModo escolher={escolherModo} sair={sair} /></Moldura>;
     if (modo === 'navegador') {
+        const motorNavegador = instalarMotorNavegador();
         return (
             <>
-                <BarraConta conta={conta} sair={sair} />
-                <GravadorRapido instalarMotor={() => escolherModo('motor')} />
+                <BarraNavegador motor={motorNavegador} email={conta.email} sair={sair} instalarMotor={() => escolherModo('motor')} />
+                <App />
             </>
         );
     }
