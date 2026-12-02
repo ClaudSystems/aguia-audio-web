@@ -4,6 +4,7 @@ Rotas:
   GET  /api/health   estado do serviço e da base de dados
   POST /api/auth/registar | entrar | sair, GET /api/auth/eu   contas e sessões
   POST /api/auth/recuperar | nova-senha   recuperação de conta por e-mail
+  POST /api/auth/confirmar | reenviar-confirmacao   confirmação do e-mail
   WS   /agent/ws     gateway dos agentes locais (por agora só hello/ping)
 
 A autenticação dos agentes (desafio assinado pelo certificado de dispositivo)

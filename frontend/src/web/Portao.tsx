@@ -139,6 +139,46 @@ const NovaSenha: React.FC<{ token: string; aoEntrar: (c: Conta) => void }> = ({ 
     );
 };
 
+// ─── Confirmação do e-mail ─────────────────────────────────────────────────
+const Confirmar: React.FC<{ token: string; continuar: () => void }> = ({ token, continuar }) => {
+    const [estado, setEstado] = useState<{ ok: boolean; texto: string } | null>(null);
+    useEffect(() => {
+        api<{ email: string }>('/auth/confirmar', { metodo: 'POST', corpo: { token } })
+            .then((r) => setEstado({ ok: true, texto: `O e-mail ${r.email} está confirmado. Obrigado!` }))
+            .catch((e: Error) => setEstado({ ok: false, texto: e.message }));
+    }, [token]);
+    return (
+        <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+            <h2 className="text-lg font-semibold text-slate-100">Confirmar e-mail</h2>
+            {!estado && <p className="text-sm">A confirmar…</p>}
+            {estado && <p className={`text-sm ${estado.ok ? 'text-emerald-300' : 'text-red-400'}`}>{estado.texto}</p>}
+            {estado && <button type="button" className={botao} onClick={continuar}>Continuar</button>}
+        </div>
+    );
+};
+
+const AvisoConfirmacao: React.FC<{ conta: Conta }> = ({ conta }) => {
+    const [fechado, setFechado] = useState(false);
+    const [mensagem, setMensagem] = useState('');
+    if (conta.email_verificado || fechado) return null;
+    const reenviar = () =>
+        api<{ mensagem: string }>('/auth/reenviar-confirmacao', { metodo: 'POST' })
+            .then((r) => setMensagem(r.mensagem))
+            .catch((e: Error) => setMensagem(e.message));
+    return (
+        <div className="bg-amber-950/60 border-b border-amber-700/40 text-xs text-amber-200 px-4 py-1.5 flex flex-wrap items-center gap-3">
+            <span>
+                Confirme o seu e-mail ({conta.email}) com o link que lhe enviámos. Assim pode recuperar a conta se
+                esquecer a senha.
+            </span>
+            {mensagem ? <span className="text-amber-100">{mensagem}</span> : (
+                <button type="button" onClick={reenviar} className="underline hover:text-white">Reenviar o link</button>
+            )}
+            <button type="button" onClick={() => setFechado(true)} className="ml-auto underline hover:text-white">Fechar</button>
+        </div>
+    );
+};
+
 const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
     const [esqueci, setEsqueci] = useState(false);
     const [registar, setRegistar] = useState(false);
@@ -359,7 +399,7 @@ export default function Portao() {
     }, [modo]);
 
     useEffect(() => {
-        if (caminho === '/privacidade' || caminho === '/termos') return;
+        if (caminho === '/privacidade' || caminho === '/termos' || caminho === '/confirmar') return;
         api<Conta>('/auth/eu').then(setConta).catch(() => setConta(null));
     }, [caminho]);
 
@@ -388,6 +428,14 @@ export default function Portao() {
     if (caminho === '/privacidade') return <Privacidade />;
     if (caminho === '/termos') return <Termos />;
 
+    if (caminho === '/confirmar') {
+        const token = new URLSearchParams(window.location.search).get('token') ?? '';
+        const continuar = () => {
+            window.history.replaceState(null, '', '/');
+            setCaminho('/');
+        };
+        return <Moldura><Confirmar token={token} continuar={continuar} /></Moldura>;
+    }
     if (conta === undefined) return <Moldura><p className="text-sm">A carregar…</p></Moldura>;
     if (caminho === '/recuperar' && conta !== undefined) {
         const token = new URLSearchParams(window.location.search).get('token') ?? '';
@@ -399,6 +447,7 @@ export default function Portao() {
         const motorNavegador = instalarMotorNavegador();
         return (
             <>
+                <AvisoConfirmacao conta={conta} />
                 <BarraNavegador motor={motorNavegador} email={conta.email} sair={sair} instalarMotor={() => escolherModo('motor')} />
                 <App />
             </>
@@ -419,6 +468,7 @@ export default function Portao() {
 
     return (
         <>
+            <AvisoConfirmacao conta={conta} />
             <BarraConta conta={conta} sair={sair} />
             <App />
         </>
