@@ -40,7 +40,107 @@ const campo =
 const botao =
     'w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2 font-medium text-white';
 
+// ─── Recuperação de conta ──────────────────────────────────────────────────
+const EsqueciSenha: React.FC<{ emailInicial: string; voltar: () => void }> = ({ emailInicial, voltar }) => {
+    const [email, setEmail] = useState(emailInicial);
+    const [mensagem, setMensagem] = useState('');
+    const [erro, setErro] = useState('');
+    const [aEnviar, setAEnviar] = useState(false);
+
+    async function enviar(e: React.FormEvent) {
+        e.preventDefault();
+        setErro('');
+        setAEnviar(true);
+        try {
+            const r = await api<{ mensagem: string }>('/auth/recuperar', { metodo: 'POST', corpo: { email } });
+            setMensagem(r.mensagem);
+        } catch (err) {
+            setErro((err as Error).message);
+        } finally {
+            setAEnviar(false);
+        }
+    }
+
+    return (
+        <form onSubmit={enviar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+            <h2 className="text-lg font-semibold text-slate-100">Esqueci a senha</h2>
+            {mensagem ? (
+                <>
+                    <p className="text-sm text-emerald-300">{mensagem}</p>
+                    <p className="text-sm text-slate-400">
+                        O link é válido durante 1 hora. Se não o encontrar, veja também a pasta de spam.
+                    </p>
+                </>
+            ) : (
+                <>
+                    <p className="text-sm text-slate-400">
+                        Escreva o e-mail da sua conta. Enviamos um link para criar uma nova senha.
+                    </p>
+                    <label className="block space-y-1 text-sm">
+                        <span>E-mail</span>
+                        <input className={campo} type="email" required autoComplete="email"
+                            value={email} onChange={(e) => setEmail(e.target.value)} />
+                    </label>
+                    {erro && <p role="alert" className="text-sm text-red-400">{erro}</p>}
+                    <button type="submit" className={botao} disabled={aEnviar}>Enviar link</button>
+                </>
+            )}
+            <button type="button" className="text-sm underline text-emerald-400" onClick={voltar}>
+                Voltar a entrar
+            </button>
+        </form>
+    );
+};
+
+const NovaSenha: React.FC<{ token: string; aoEntrar: (c: Conta) => void }> = ({ token, aoEntrar }) => {
+    const [senha, setSenha] = useState('');
+    const [repetir, setRepetir] = useState('');
+    const [erro, setErro] = useState('');
+    const [aEnviar, setAEnviar] = useState(false);
+
+    async function enviar(e: React.FormEvent) {
+        e.preventDefault();
+        setErro('');
+        if (senha !== repetir) {
+            setErro('As duas senhas não são iguais.');
+            return;
+        }
+        setAEnviar(true);
+        try {
+            const conta = await api<Conta>('/auth/nova-senha', { metodo: 'POST', corpo: { token, senha } });
+            window.history.replaceState(null, '', '/');
+            aoEntrar(conta);
+        } catch (err) {
+            setErro((err as Error).message);
+        } finally {
+            setAEnviar(false);
+        }
+    }
+
+    return (
+        <form onSubmit={enviar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+            <h2 className="text-lg font-semibold text-slate-100">Nova senha</h2>
+            <label className="block space-y-1 text-sm">
+                <span>Nova senha (pelo menos 8 caracteres)</span>
+                <input className={campo} type="password" required minLength={8} autoComplete="new-password"
+                    value={senha} onChange={(e) => setSenha(e.target.value)} />
+            </label>
+            <label className="block space-y-1 text-sm">
+                <span>Repetir a nova senha</span>
+                <input className={campo} type="password" required minLength={8} autoComplete="new-password"
+                    value={repetir} onChange={(e) => setRepetir(e.target.value)} />
+            </label>
+            {erro && <p role="alert" className="text-sm text-red-400">{erro}</p>}
+            <button type="submit" className={botao} disabled={aEnviar}>Guardar e entrar</button>
+            <p className="text-xs text-slate-500">
+                Ao guardar, as sessões abertas noutros computadores terminam.
+            </p>
+        </form>
+    );
+};
+
 const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
+    const [esqueci, setEsqueci] = useState(false);
     const [registar, setRegistar] = useState(false);
     const [email, setEmail] = useState('');
     const [senha, setSenha] = useState('');
@@ -67,6 +167,8 @@ const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
         }
     }
 
+    if (esqueci) return <EsqueciSenha emailInicial={email} voltar={() => setEsqueci(false)} />;
+
     return (
         <form onSubmit={enviar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
             <h2 className="text-lg font-semibold text-slate-100">{registar ? 'Criar conta' : 'Entrar'}</h2>
@@ -81,6 +183,12 @@ const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
                     autoComplete={registar ? 'new-password' : 'current-password'}
                     value={senha} onChange={(e) => setSenha(e.target.value)} />
             </label>
+            {!registar && (
+                <button type="button" className="text-sm underline text-slate-400 hover:text-slate-200 -mt-2"
+                    onClick={() => { setEsqueci(true); setErro(''); }}>
+                    Esqueci a senha
+                </button>
+            )}
             {registar && (
                 <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" className="mt-1" checked={termos}
@@ -238,7 +346,7 @@ const BarraConta: React.FC<{ conta: Conta; sair: () => void }> = ({ conta, sair 
 );
 
 export default function Portao() {
-    const caminho = window.location.pathname;
+    const [caminho, setCaminho] = useState(window.location.pathname);
     const [conta, setConta] = useState<Conta | null | undefined>(undefined);
     const [motor, setMotor] = useState<string | null | undefined>(undefined);
     const [aVerificar, setAVerificar] = useState(false);
@@ -281,6 +389,10 @@ export default function Portao() {
     if (caminho === '/termos') return <Termos />;
 
     if (conta === undefined) return <Moldura><p className="text-sm">A carregar…</p></Moldura>;
+    if (caminho === '/recuperar' && conta !== undefined) {
+        const token = new URLSearchParams(window.location.search).get('token') ?? '';
+        return <Moldura><NovaSenha token={token} aoEntrar={(c) => { setConta(c); setCaminho('/'); }} /></Moldura>;
+    }
     if (conta === null) return <Moldura><Entrada aoEntrar={setConta} /></Moldura>;
     if (modo === null) return <Moldura><EscolherModo escolher={escolherModo} sair={sair} /></Moldura>;
     if (modo === 'navegador') {

@@ -4,6 +4,8 @@
 - Sessão: token aleatório no cookie HttpOnly; na base só o SHA-256.
 - Pedidos que mudam estado vindos de outra origem são recusados.
 - Limite simples de tentativas de login por IP (um só worker, ver guia).
+- Recuperação de conta: link de uso único por e-mail, válido 1 hora; a resposta
+  é igual exista ou não a conta, e usar o link termina as outras sessões.
 """
 
 import hashlib
@@ -15,19 +17,22 @@ from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.models import Conta, Sessao
+from app.email import enviar_email
+from app.models import Conta, Recuperacao, Sessao
 
 COOKIE = "aguia_sessao"
 DURACAO_SESSAO = timedelta(days=30)
 MAX_TENTATIVAS = 10
 JANELA_TENTATIVAS = 15 * 60  # segundos
+DURACAO_RECUPERACAO = timedelta(hours=1)
+INTERVALO_RECUPERACAO = timedelta(minutes=1)  # não reenviar e-mails em rajada
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 _ph = PasswordHasher()
@@ -45,6 +50,15 @@ class Registo(BaseModel):
 class Entrada(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     senha: str = Field(min_length=1, max_length=256)
+
+
+class PedidoRecuperacao(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class NovaSenha(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    senha: str = Field(min_length=8, max_length=256)
 
 
 class ContaPublica(BaseModel):
@@ -197,4 +211,93 @@ def sair(
 
 @router.get("/eu")
 def eu(conta: Annotated[Conta, Depends(conta_atual)]) -> ContaPublica:
+    return _publica(conta)
+
+
+# ─── Recuperação de conta ─────────────────────────────────────────────────────
+
+
+def _utc(d: datetime) -> datetime:
+    return d.replace(tzinfo=UTC) if d.tzinfo is None else d  # SQLite devolve datas sem fuso
+
+
+def criar_link_recuperacao(db: Session, conta: Conta) -> str:
+    """Cria um link de nova senha (anula os anteriores ainda por usar)."""
+    agora = datetime.now(UTC)
+    db.execute(delete(Recuperacao).where(Recuperacao.conta_id == conta.id, Recuperacao.usada_em.is_(None)))
+    token = secrets.token_urlsafe(32)
+    db.add(Recuperacao(token_hash=_hash_token(token), conta_id=conta.id, expira_em=agora + DURACAO_RECUPERACAO))
+    db.commit()
+    return f"{get_settings().aguia_public_origin}/recuperar?token={token}"
+
+
+def _email_recuperacao(para: str, link: str) -> None:
+    texto = (
+        "Olá,\n\n"
+        "Recebemos um pedido para criar uma nova senha na sua conta do Águia Audio Recorder.\n"
+        f"Abra este link para escolher a nova senha (válido durante 1 hora):\n\n{link}\n\n"
+        "Se não foi você, ignore este e-mail: a sua senha atual continua a funcionar.\n\n"
+        "Águia Audio Recorder\n"
+    )
+    html = (
+        "<p>Olá,</p>"
+        "<p>Recebemos um pedido para criar uma nova senha na sua conta do Águia Audio Recorder.</p>"
+        f'<p><a href="{link}">Escolher a nova senha</a> (link válido durante 1 hora)</p>'
+        "<p>Se não foi você, ignore este e-mail: a sua senha atual continua a funcionar.</p>"
+        "<p>Águia Audio Recorder</p>"
+    )
+    enviar_email(para, "Nova senha do Águia", texto, html)
+
+
+@router.post("/recuperar", status_code=202, dependencies=[Depends(verificar_origem)])
+def recuperar(
+    dados: PedidoRecuperacao,
+    request: Request,
+    tarefas: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, str]:
+    """Envia o link de nova senha. A resposta é sempre a mesma, exista ou não a conta."""
+    _limitar(request)
+    resposta = {"mensagem": "Se existir uma conta com este e-mail, enviámos um link para criar uma nova senha."}
+    try:
+        email = _normalizar_email(dados.email)
+    except HTTPException:
+        return resposta
+    conta = db.scalar(select(Conta).where(Conta.email == email))
+    if conta is None:
+        return resposta
+    recente = db.scalar(
+        select(Recuperacao).where(
+            Recuperacao.conta_id == conta.id,
+            Recuperacao.usada_em.is_(None),
+            Recuperacao.criada_em > datetime.now(UTC) - INTERVALO_RECUPERACAO,
+        )
+    )
+    if recente is None:
+        tarefas.add_task(_email_recuperacao, conta.email, criar_link_recuperacao(db, conta))
+    return resposta
+
+
+@router.post("/nova-senha", dependencies=[Depends(verificar_origem)])
+def nova_senha(
+    dados: NovaSenha,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> ContaPublica:
+    _limitar(request)
+    erro = HTTPException(400, "Este link já não é válido. Peça um novo em \"Esqueci a senha\".")
+    pedido = db.scalar(select(Recuperacao).where(Recuperacao.token_hash == _hash_token(dados.token)))
+    if pedido is None or pedido.usada_em is not None or _utc(pedido.expira_em) < datetime.now(UTC):
+        raise erro
+    conta = db.get(Conta, pedido.conta_id)
+    if conta is None:
+        raise erro
+    conta.senha_hash = _ph.hash(dados.senha)
+    conta.email_verificado = True  # quem abriu o link controla o e-mail
+    pedido.usada_em = datetime.now(UTC)
+    # Quem tinha a sessão aberta noutro sítio deixa de a ter.
+    db.execute(delete(Sessao).where(Sessao.conta_id == conta.id))
+    db.commit()
+    _abrir_sessao(db, conta, response)
     return _publica(conta)

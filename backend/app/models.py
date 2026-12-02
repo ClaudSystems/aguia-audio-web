@@ -29,3 +29,16 @@ class Sessao(Base):
     conta_id: Mapped[int] = mapped_column(ForeignKey("contas.id", ondelete="CASCADE"))
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Recuperacao(Base):
+    """Pedido de nova senha: link de uso único, válido por pouco tempo."""
+
+    __tablename__ = "recuperacoes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    conta_id: Mapped[int] = mapped_column(ForeignKey("contas.id", ondelete="CASCADE"))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    usada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
