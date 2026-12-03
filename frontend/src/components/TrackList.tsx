@@ -1,3 +1,4 @@
+import { descarregarFaixa } from '../utils/descarregar';
 import React, { useState } from 'react';
 import {
     Play,
@@ -165,23 +166,7 @@ export const TrackList: React.FC<TrackListProps> = ({
     };
 
     const handleDownload = (track: Track) => {
-        if (track.blobUrl) {
-            const a = document.createElement('a');
-            a.href = track.blobUrl;
-            a.download = track.filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-        } else {
-            const blob = new Blob(['Mock audio recording data'], { type: 'audio/mp3' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = track.filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-        }
+        descarregarFaixa(track).catch((e) => alert(`Não foi possível descarregar "${track.filename}": ${(e as Error).message}`));
     };
 
     return (

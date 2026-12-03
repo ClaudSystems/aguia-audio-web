@@ -581,7 +581,11 @@ export default function App() {
                                 currentTrack={activePlaybackTrack}
                                 isPlayingAudio={isPlayingAudio}
                                 onPlay={playTrack}
-                                onDelete={deleteTrack}
+                                onDelete={(id) => {
+                                    // Pede confirmação, como o botão do leitor (apagar é definitivo).
+                                    const t = allTracks.find((x) => x.id === id);
+                                    if (t) setTrackToDelete({ id, filename: t.filename });
+                                }}
                                 onRename={renameTrack}
                                 onChangeFolder={changeTrackFolder}
                                 onDeleteAll={() => setShowDeleteModal(true)}

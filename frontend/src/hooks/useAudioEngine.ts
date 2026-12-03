@@ -21,6 +21,13 @@ const WS_URL = 'ws://127.0.0.1:8000/ws';
 const API_URL = 'http://127.0.0.1:8000';
 
 // Modo browser (sem motor, site aar.kwanga.cc): as faixas vêm da pasta escolhida no browser.
+const silenceMessage = (c: SilenceConfig) => ({
+    action: 'set_silence_config',
+    threshold_db: c.thresholdDb,
+    min_silence: c.minSilenceDuration,
+    min_track: c.minTrackDuration,
+});
+
 const urlNavegador = (nome: string): string | undefined =>
     (window as unknown as { __aguiaUrlAudio?: (n: string) => string | undefined }).__aguiaUrlAudio?.(nome);
 
@@ -33,11 +40,27 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
     const [timerMinutes, setTimerMinutes] = useState<number>(0);
     const [rootDirectory, setRootDirectory] = useState<string>(rootDirectoryParam);
 
-    const [silenceConfig, setSilenceConfig] = useState<SilenceConfig>({
-        thresholdDb: -42,
-        minSilenceDuration: 1.8,
-        minTrackDuration: 5,
+    // Configuração do corte por silêncio: guardada no browser e enviada ao motor
+    // (antes só mudava o ecrã; o motor cortava sempre com os seus valores fixos).
+    const [silenceConfig, setSilenceConfig] = useState<SilenceConfig>(() => {
+        const base: SilenceConfig = { thresholdDb: -42, minSilenceDuration: 1.8, minTrackDuration: 5 };
+        try {
+            const g = JSON.parse(localStorage.getItem('aguia.silence.v1') || 'null');
+            if (g && typeof g === 'object') {
+                for (const k of Object.keys(base) as (keyof SilenceConfig)[]) {
+                    if (typeof g[k] === 'number' && Number.isFinite(g[k])) base[k] = g[k];
+                }
+            }
+        } catch { /* ignorar */ }
+        return base;
     });
+    const silenceConfigRef = useRef(silenceConfig);
+    useEffect(() => {
+        silenceConfigRef.current = silenceConfig;
+        try { localStorage.setItem('aguia.silence.v1', JSON.stringify(silenceConfig)); } catch { /* ignorar */ }
+        const ws = wsRef.current;
+        if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(silenceMessage(silenceConfig)));
+    }, [silenceConfig]);
     const [ignoreWindowsSounds, setIgnoreWindowsSoundsState] = useState<boolean>(false);
     const [pycawAvailable, setPycawAvailable] = useState<boolean>(false);
     // ─── Fonte de áudio ─────────────────────────────────────
@@ -204,6 +227,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                 socket.send(JSON.stringify({ action: 'get_folders' }));
                 socket.send(JSON.stringify({ action: 'get_status' }));
                 socket.send(JSON.stringify({ action: 'get_root_directory' }));
+                socket.send(JSON.stringify(silenceMessage(silenceConfigRef.current)));
 
                 sendTelemetryEvent('app_started', { connection: 'websocket', url: WS_URL });
             };
@@ -238,7 +262,6 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                     } else if (type === 'status') {
                         if (payload && payload.recording !== undefined) {
                             if (payload.recording) {
-                                setRecordingState('recording');
                                 // Sincronizar com o backend: se ja estava a gravar
                                 // antes (ex: gravacao em background), usar o elapsed
                                 // que o backend envia em vez de comecar do zero.
@@ -247,8 +270,16 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                                 } else {
                                     startTimeRef.current = Date.now();
                                 }
-                                trackStartTimeRef.current = Date.now();
-                                startTimer();
+                                if (payload.paused) {
+                                    // Em pausa: o relógio fica parado (antes voltava a contar).
+                                    setRecordingState('paused');
+                                    stopTimer();
+                                    setElapsedMs(Date.now() - startTimeRef.current);
+                                } else {
+                                    setRecordingState('recording');
+                                    trackStartTimeRef.current = Date.now();
+                                    startTimer();
+                                }
                             } else {
                                 setRecordingState('idle');
                                 stopTimer();
@@ -301,6 +332,10 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                         setEditResult(payload);
                     } else if (type === 'harmonize_progress') {
                         setHarmonizeProgress(payload);
+                    } else if (type === 'move_track_done') {
+                        if (payload && payload.success === false) {
+                            setErrorMessage(`Não foi possível mover a faixa: ${payload.error || 'erro desconhecido'}`);
+                        }
                     } else if (type === 'harmonize_done') {
                         setHarmonizeProgress(null);
                         setHarmonizeResult(payload);
@@ -990,8 +1025,14 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         }
     }, [selectedFolder]);
 
+    // Mover a faixa para outra pasta (antes só mudava a etiqueta no ecrã; o ficheiro ficava onde estava).
     const changeTrackFolder = useCallback((trackId: string, newFolder: string) => {
+        const track = tracksRef.current.find((t) => t.id === trackId);
+        if (!track || track.path === newFolder) return;
         setTracks((prev) => prev.map((t) => (t.id === trackId ? { ...t, path: newFolder } : t)));
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ action: 'move_track', filename: track.filename, from: track.path || 'main', to: newFolder }));
+        }
     }, []);
 
     const refreshAudioDevices = useCallback(async () => {
@@ -999,6 +1040,10 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
     }, []);
 
     const filteredTracks = selectedFolder ? tracks.filter((t) => t.path === selectedFolder) : tracks;
+    // A pasta principal mostrava sempre 0 faixas: a contagem vem das gravações.
+    const foldersWithCounts = folders.map((f) =>
+        f.name === 'main' ? { ...f, track_count: tracks.filter((t) => (t.path || 'main') === 'main').length } : f,
+    );
 
     return {
         // Expor o WebSocket ref para o hook useEq
@@ -1019,7 +1064,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         telemetry,
         tracks: filteredTracks,
         allTracks: tracks,
-        folders,
+        folders: foldersWithCounts,
         activeFolder,
         setActiveFolder: setActiveFolderName,
         selectedFolder,
