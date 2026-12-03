@@ -100,7 +100,7 @@ type TranslationKey =
     | 'eq_target_input' | 'eq_target_playback' | 'eq_target_hint'
     | 'harm_button' | 'harm_title' | 'harm_desc' | 'harm_folder' | 'harm_mode_playback' | 'harm_mode_playback_desc' | 'harm_mode_rewrite' | 'harm_mode_rewrite_desc' | 'harm_rewrite_warning' | 'harm_rewrite_confirm' | 'harm_run' | 'harm_running' | 'harm_measuring' | 'harm_rewriting' | 'harm_done' | 'harm_target' | 'harm_changed' | 'harm_failed' | 'harm_error' | 'harm_apply_toggle' | 'harm_clear' | 'harm_close' | 'harm_min_tracks'
     | 'repeat_mode_off' | 'repeat_mode_once' | 'repeat_mode_times' | 'repeat_mode_all' | 'repeat_mode_one' | 'repeat_click_hint'
-    | 'edit_button' | 'edit_title' | 'edit_desc' | 'edit_point_a' | 'edit_point_b' | 'edit_mark_now' | 'edit_op_trim_start' | 'edit_op_trim_end' | 'edit_op_cut_middle' | 'edit_op_split' | 'edit_delete_original' | 'edit_preview' | 'edit_run' | 'edit_close' | 'edit_result' | 'edit_done' | 'edit_error' | 'edit_working' | 'edit_invalid'
+    | 'edit_button' | 'edit_title' | 'edit_desc' | 'edit_point_a' | 'edit_point_b' | 'edit_mark_now' | 'edit_op_trim_start' | 'edit_op_trim_end' | 'edit_op_cut_middle' | 'edit_op_split' | 'edit_delete_original' | 'edit_preview' | 'edit_run' | 'edit_close' | 'edit_result' | 'edit_done' | 'import_audio' | 'import_audio_title' | 'import_error' | 'edit_error' | 'edit_working' | 'edit_invalid'
     | 'tracklist_hide' | 'tracklist_show'
     | 'eq_preset_flat' | 'eq_preset_bass' | 'eq_preset_treble'
     | 'eq_preset_vocal' | 'eq_preset_reggae' | 'eq_preset_blues'
@@ -407,6 +407,9 @@ export const translations: Record<Language, Translations> = {
         edit_close: 'Fechar',
         edit_result: 'Duração do resultado',
         edit_done: 'Nova faixa criada:',
+        import_audio: 'Importar áudio',
+        import_audio_title: 'Trazer um ficheiro de áudio de outra pasta do computador para editar',
+        import_error: 'Não foi possível importar o ficheiro',
         edit_error: 'Erro',
         edit_working: 'A criar a nova faixa...',
         edit_invalid: 'Seleção inválida para esta operação.',
@@ -723,6 +726,9 @@ export const translations: Record<Language, Translations> = {
         edit_close: 'Close',
         edit_result: 'Result length',
         edit_done: 'New track created:',
+        import_audio: 'Import audio',
+        import_audio_title: 'Bring an audio file from another folder on your computer to edit',
+        import_error: 'Could not import the file',
         edit_error: 'Error',
         edit_working: 'Creating the new track...',
         edit_invalid: 'Invalid selection for this operation.',
@@ -1038,6 +1044,9 @@ export const translations: Record<Language, Translations> = {
         edit_close: 'Cerrar',
         edit_result: 'Duración del resultado',
         edit_done: 'Nueva pista creada:',
+        import_audio: 'Importar audio',
+        import_audio_title: 'Traer un archivo de audio de otra carpeta del ordenador para editar',
+        import_error: 'No se pudo importar el archivo',
         edit_error: 'Error',
         edit_working: 'Creando la nueva pista...',
         edit_invalid: 'Selección no válida para esta operación.',
@@ -1352,6 +1361,9 @@ export const translations: Record<Language, Translations> = {
         edit_close: 'Fermer',
         edit_result: 'Durée du résultat',
         edit_done: 'Nouvelle piste créée :',
+        import_audio: 'Importer un audio',
+        import_audio_title: 'Apporter un fichier audio d’un autre dossier de l’ordinateur pour le modifier',
+        import_error: 'Impossible d’importer le fichier',
         edit_error: 'Erreur',
         edit_working: 'Création de la nouvelle piste...',
         edit_invalid: 'Sélection non valide pour cette opération.',
@@ -1666,6 +1678,9 @@ export const translations: Record<Language, Translations> = {
         edit_close: '关闭',
         edit_result: '结果时长',
         edit_done: '已创建新音轨：',
+        import_audio: '导入音频',
+        import_audio_title: '从电脑的其他文件夹导入音频文件进行编辑',
+        import_error: '无法导入该文件',
         edit_error: '错误',
         edit_working: '正在创建新音轨...',
         edit_invalid: '此操作的选择无效。',

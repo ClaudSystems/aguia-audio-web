@@ -5,6 +5,7 @@ Rotas:
   POST /api/auth/registar | entrar | sair, GET /api/auth/eu   contas e sessões
   POST /api/auth/recuperar | nova-senha   recuperação de conta por e-mail
   POST /api/auth/confirmar | reenviar-confirmacao   confirmação do e-mail
+  GET  /api/teste, POST /api/teste/iniciar   teste Pro de 30 dias (um por conta)
   WS   /agent/ws     gateway dos agentes locais (por agora só hello/ping)
 
 A autenticação dos agentes (desafio assinado pelo certificado de dispositivo)
@@ -19,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.auth import router as auth_router
+from app.teste import router as teste_router
 from app.config import get_settings
 from app.db import db_ok
 
@@ -42,6 +44,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(teste_router)
 
 
 @app.get("/api/health")

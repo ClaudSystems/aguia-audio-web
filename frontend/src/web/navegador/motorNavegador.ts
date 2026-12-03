@@ -5,6 +5,7 @@
 // na pasta que o utilizador escolheu (File System Access API, Chrome/Edge).
 import { escolherPasta, pastaGuardada, suportaPastas, temPermissao } from './pasta';
 import type { PedidoCodificador, RespostaCodificador } from './codificador.worker';
+import { api } from '../api';
 
 const BASE_HTTP = 'http://127.0.0.1:8000';
 const BASE_WS = 'ws://127.0.0.1:8000';
@@ -22,6 +23,14 @@ const EQ_MAX_PRESETS = 5;
 const BLOCO = 4096;
 
 type Fonte = 'system' | 'microphone' | 'mixed';
+interface EstadoTeste {
+    active: boolean;
+    started: boolean;
+    days_remaining: number;
+    trial_start?: number;
+    trial_duration_days: number;
+    started_now?: boolean;
+}
 type Msg = { type: string; data?: unknown };
 
 interface Gravacao {
@@ -110,6 +119,7 @@ export class MotorNavegador {
     private g: Gravacao | null = null;
     private faixasSessao = 0;
     private urls = new Map<string, string>();
+    private versoes = new Map<string, string>(); // nome -> tamanho:data, para reaproveitar o URL
 
     pasta: FileSystemDirectoryHandle | null = null;
     permissao = false;
@@ -139,6 +149,7 @@ export class MotorNavegador {
         if (typeof def.mp3Bitrate === 'string') this.mp3Kbps = parseInt(def.mp3Bitrate, 10) || 192;
         if (typeof def.enableSpectrum === 'boolean') this.espectro = def.enableSpectrum;
         void this.carregarPasta();
+        void this.teste();
     }
 
     // ─── Estado para a barra do modo browser ──────────────────────────────
@@ -187,15 +198,18 @@ export class MotorNavegador {
         if (this.permissao) await this.atualizarListas();
     }
 
-    // ─── Teste Pro de 30 dias (como na app desktop), guardado neste browser ─────
-    private teste() {
-        const inicio = ler<{ inicio: number | null }>('aguia.motorweb.teste.v1', { inicio: null }).inicio;
-        if (!inicio) return { active: false, started: false, days_remaining: 0 };
-        const restantes = Math.max(0, DIAS_TESTE - (Date.now() / 1000 - inicio) / 86400);
-        return { active: restantes > 0, started: true, days_remaining: Math.floor(restantes), trial_start: inicio, trial_duration_days: DIAS_TESTE };
+    // ─── Teste Pro de 30 dias (como na app desktop), um por conta, no servidor ───
+    private estadoTeste: EstadoTeste = { active: false, started: false, days_remaining: 0, trial_duration_days: DIAS_TESTE };
+    private async teste(iniciar = false): Promise<EstadoTeste> {
+        try {
+            this.estadoTeste = await api<EstadoTeste>(iniciar ? '/teste/iniciar' : '/teste', iniciar ? { metodo: 'POST' } : {});
+        } catch {
+            /* sem rede ou sem sessão: fica o último estado conhecido */
+        }
+        return this.estadoTeste;
     }
     private get temPro() {
-        return this.teste().active;
+        return this.estadoTeste.active;
     }
 
     // ─── EQ de 10 bandas na entrada (como o motor) ───────────────────────────
@@ -297,8 +311,12 @@ export class MotorNavegador {
     private async listarGravacoes(): Promise<Registo[]> {
         const out: Registo[] = [];
         if (!this.pasta || !this.permissao) return out;
-        this.urls.forEach((u) => URL.revokeObjectURL(u));
-        this.urls.clear();
+        // Reaproveita o URL dos ficheiros que não mudaram: revogá-lo cortava a faixa que está a tocar.
+        // Os mapas novos só substituem os antigos no fim: durante a leitura da pasta os URLs continuam válidos.
+        const antigos = this.urls;
+        const versoesAntigas = this.versoes;
+        const urls = new Map<string, string>();
+        const versoes = new Map<string, string>();
         let webm = 0;
         const varrer = async (dir: FileSystemDirectoryHandle, folder: string) => {
             for await (const e of (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
@@ -306,7 +324,10 @@ export class MotorNavegador {
                 try {
                     const f = await (e as FileSystemFileHandle).getFile();
                     if (/\.webm$/i.test(e.name)) webm++;
-                    this.urls.set(e.name, URL.createObjectURL(f));
+                    const versao = `${f.size}:${f.lastModified}`;
+                    const antigo = antigos.get(e.name);
+                    urls.set(e.name, antigo && versoesAntigas.get(e.name) === versao ? antigo : URL.createObjectURL(f));
+                    versoes.set(e.name, versao);
                     out.push({ id: e.name, filename: e.name, size: f.size, created: new Date(f.lastModified).toISOString(), folder });
                 } catch { /* ficheiro a ser escrito */ }
             }
@@ -315,6 +336,11 @@ export class MotorNavegador {
         for await (const e of (this.pasta as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
             if (e.kind === 'directory') await varrer(e as FileSystemDirectoryHandle, e.name);
         }
+        // Revoga só o que deixou de existir ou mudou (e não foi entretanto reposto por outra leitura).
+        const emUso = new Set(urls.values());
+        this.urls.forEach((u) => { if (!emUso.has(u)) URL.revokeObjectURL(u); });
+        this.urls = urls;
+        this.versoes = versoes;
         if (webm !== this.webm) {
             this.webm = webm;
             this.mudou();
@@ -570,7 +596,7 @@ export class MotorNavegador {
                 this.emitir('harmonize_done', { success: false, error: soMotor });
                 return;
             case 'edit_track':
-                this.emitir('edit_track_done', { success: false, error: soMotor });
+                await this.editar(d);
                 return;
             case 'clear_harmonize':
                 this.emitir('recordings', await this.listarGravacoes());
@@ -608,18 +634,16 @@ export class MotorNavegador {
             case '/api/recordings':
                 return json(await this.listarGravacoes());
             case '/api/trial/status':
-                return json(this.teste());
+                return json(await this.teste());
             case '/api/trial/start': {
-                const t = this.teste();
-                if (t.started) return json({ started: false, trial_start: t.trial_start, reason: 'já iniciado' });
-                const inicio = Date.now() / 1000;
-                escrever('aguia.motorweb.teste.v1', { inicio });
-                return json({ started: true, trial_start: inicio, days: DIAS_TESTE });
+                const t = await this.teste(true);
+                if (!t.started_now) return json({ started: false, trial_start: t.trial_start, reason: 'já iniciado' });
+                return json({ started: true, trial_start: t.trial_start, days: t.trial_duration_days });
             }
             case '/api/premium/status':
                 return json({ is_premium: false, license: null });
             case '/api/pro/status':
-                return json({ is_premium: false, has_pro_access: this.temPro, trial: this.teste() });
+                return json({ is_premium: false, has_pro_access: this.temPro, trial: await this.teste() });
             case '/api/premium/activate':
                 return json({ success: false, error: 'Para ativar uma licença Pro, instale o motor.' });
             case '/api/premium/deactivate':
@@ -660,7 +684,10 @@ export class MotorNavegador {
         }
         if (r.t === 'fechado') {
             this.faixasSessao++;
-            if (r.ficheiro) this.urls.set(r.nome, URL.createObjectURL(r.ficheiro));
+            if (r.ficheiro) {
+                this.urls.set(r.nome, URL.createObjectURL(r.ficheiro));
+                this.versoes.set(r.nome, `${r.ficheiro.size}:${r.ficheiro.lastModified}`);
+            }
             this.emitir('track_saved', { filename: r.nome, duration: r.segundos, size: r.bytes, created: r.criado, format: r.nome.split('.').pop() });
             this.emitirEstado();
         }
@@ -910,6 +937,137 @@ export class MotorNavegador {
         this.mudou();
     }
 
+    // ─── Descodificar e gravar ficheiros inteiros (conversão, importação, edição) ──
+    private async descodificar(f: Blob): Promise<{ l: Float32Array; r: Float32Array }> {
+        const ctx = new OfflineAudioContext(2, 1, TAXA);
+        const audio = await ctx.decodeAudioData(await f.arrayBuffer());
+        const l = audio.getChannelData(0);
+        return { l, r: audio.numberOfChannels > 1 ? audio.getChannelData(1) : l };
+    }
+
+    private codificarFicheiro(dir: FileSystemDirectoryHandle, nome: string, formato: 'mp3' | 'wav', l0: Float32Array, r0: Float32Array): Promise<void> {
+        const id = this.proximoId++;
+        const pronto = new Promise<void>((ok, falha) => {
+            const w = this.obterCodificador();
+            const fim = (e: MessageEvent<RespostaCodificador>) => {
+                if (e.data.id !== id) return;
+                w.removeEventListener('message', fim);
+                if (e.data.t === 'erro') falha(new Error(e.data.mensagem)); else ok();
+            };
+            w.addEventListener('message', fim);
+        });
+        this.enviar({ t: 'abrir', id, pasta: dir, nome, formato, taxa: TAXA, kbps: this.mp3Kbps });
+        const passo = TAXA * 5;
+        for (let i = 0; i < l0.length; i += passo) {
+            const l = l0.slice(i, i + passo);
+            const r = r0.slice(i, i + passo);
+            this.enviar({ t: 'pcm', id, l, r }, [l.buffer, r.buffer]);
+        }
+        this.enviar({ t: 'fechar', id, descartar: false });
+        return pronto;
+    }
+
+    private async existe(dir: FileSystemDirectoryHandle, nome: string): Promise<boolean> {
+        try { await dir.getFileHandle(nome); return true; } catch { return false; }
+    }
+
+    private async nomeLivre(dir: FileSystemDirectoryHandle, base: string, ext: string): Promise<string> {
+        let nome = `${base}${ext}`;
+        for (let n = 2; await this.existe(dir, nome); n++) nome = `${base}_${n}${ext}`;
+        return nome;
+    }
+
+    /** Copia (ou converte para MP3) um ficheiro de áudio de outra pasta para a pasta ativa. */
+    async importar(f: File, pastaDestino: string): Promise<string> {
+        if (!this.pasta) throw new Error('escolha primeiro a pasta de gravações (barra de cima)');
+        if (!this.permissao) throw new Error('autorize a pasta de gravações (barra de cima)');
+        const dir = await this.dirDe(pastaDestino, true);
+        if (!dir) throw new Error('a pasta de destino não está disponível');
+        const ext = (f.name.match(/\.[^.]+$/)?.[0] ?? '').toLowerCase();
+        const base = f.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'importado';
+        let nome: string;
+        if (ext === '.mp3' || ext === '.wav') {
+            nome = await this.nomeLivre(dir, base, ext);
+            const w = await (await dir.getFileHandle(nome, { create: true })).createWritable();
+            await f.stream().pipeTo(w);
+        } else {
+            let audio: { l: Float32Array; r: Float32Array };
+            try {
+                audio = await this.descodificar(f);
+            } catch {
+                throw new Error('o browser não consegue ler este formato; use MP3, WAV, M4A, OGG ou FLAC');
+            }
+            nome = await this.nomeLivre(dir, base, '.mp3');
+            await this.codificarFicheiro(dir, nome, 'mp3', audio.l, audio.r);
+        }
+        this.emitir('folders', await this.listarPastas());
+        this.emitir('recordings', await this.listarGravacoes());
+        return nome;
+    }
+
+    /** Cortar ou dividir uma faixa (as mesmas operações e nomes do motor). */
+    private async editar(d: Record<string, unknown>) {
+        const pastaNome = !d.folder || d.folder === 'main' ? 'main' : String(d.folder);
+        const res: Record<string, unknown> = { success: false, folder: pastaNome, outputs: [] as string[], original_deleted: false };
+        const nome = String(d.filename ?? '');
+        try {
+            const dir = await this.dirDe(pastaNome);
+            if (!dir || !nome || !(await this.existe(dir, nome))) throw new Error('faixa nao encontrada');
+            const ext = (nome.match(/\.[^.]+$/)?.[0] ?? '').toLowerCase();
+            const base = nome.replace(/\.[^.]+$/, '');
+            const formato: 'mp3' | 'wav' = ext === '.wav' ? 'wav' : 'mp3';
+            const extSaida = `.${formato}`;
+            const { l, r } = await this.descodificar(await (await dir.getFileHandle(nome)).getFile());
+            const dur = l.length / TAXA;
+            const a = Number(d.at);
+            const b = d.end === undefined || d.end === null ? null : Number(d.end);
+            if (!Number.isFinite(a) || (b !== null && !Number.isFinite(b))) throw new Error('tempos invalidos');
+
+            const MIN = 0.5, EPS = 0.05;
+            type Seg = [number, number | null];
+            let planos: [string, Seg[]][] | null = null;
+            const op = String(d.op ?? '');
+            if (op === 'trim_start' && EPS <= a && dur - a >= MIN) planos = [['_corte', [[a, null]]]];
+            else if (op === 'trim_end' && a >= MIN && a <= dur - EPS) planos = [['_corte', [[0, a]]]];
+            else if (op === 'cut_middle' && b !== null && 0 <= a && a < b && b <= dur) {
+                const segs: Seg[] = [];
+                if (a > EPS) segs.push([0, a]);
+                if (dur - b > EPS) segs.push([b, null]);
+                if (segs.length && a + Math.max(0, dur - b) >= MIN) planos = [['_corte', segs]];
+            } else if (op === 'split' && a >= MIN && dur - a >= MIN) planos = [['_parte1', [[0, a]]], ['_parte2', [[a, null]]]];
+            if (!planos) throw new Error('selecao invalida');
+
+            const juntar = (canal: Float32Array, segs: Seg[]) => {
+                const partes = segs.map(([i, f]) => canal.subarray(Math.round(i * TAXA), f === null ? canal.length : Math.round(f * TAXA)));
+                const out = new Float32Array(partes.reduce((t, p) => t + p.length, 0));
+                let o = 0;
+                for (const p of partes) { out.set(p, o); o += p.length; }
+                return out;
+            };
+            const criados: string[] = [];
+            try {
+                for (const [sufixo, segs] of planos) {
+                    const saida = await this.nomeLivre(dir, base + sufixo, extSaida);
+                    await this.codificarFicheiro(dir, saida, formato, juntar(l, segs), juntar(r, segs));
+                    criados.push(saida);
+                }
+            } catch (e) {
+                for (const c of criados) { try { await dir.removeEntry(c); } catch { /* ignorar */ } }
+                throw new Error(`falha ao gravar a nova faixa: ${(e as Error).message}`);
+            }
+            res.outputs = criados;
+            res.success = true;
+            if (d.delete_original) {
+                try { await dir.removeEntry(nome); res.original_deleted = true; } catch { /* fica a original */ }
+            }
+        } catch (e) {
+            res.error = (e as Error).message;
+        }
+        this.emitir('edit_track_done', res);
+        this.emitir('recordings', await this.listarGravacoes());
+        this.emitir('folders', await this.listarPastas());
+    }
+
     // ─── Conversão de gravações antigas (.webm) ─────────────────────────────────
     async converterWebm(formato: 'mp3' | 'wav', progresso: (feitos: number, total: number) => void): Promise<number> {
         if (!this.pasta || !this.permissao) throw new Error('Autorize primeiro a pasta.');
@@ -924,31 +1082,8 @@ export class MotorNavegador {
         let feitos = 0;
         progresso(0, lista.length);
         for (const { dir, h } of lista) {
-            const dados = await (await h.getFile()).arrayBuffer();
-            const ctx = new OfflineAudioContext(2, 1, TAXA);
-            const audio = await ctx.decodeAudioData(dados);
-            const l0 = audio.getChannelData(0);
-            const r0 = audio.numberOfChannels > 1 ? audio.getChannelData(1) : l0;
-            const nome = h.name.replace(/\.webm$/i, `.${formato}`);
-            const id = this.proximoId++;
-            const pronto = new Promise<void>((ok, falha) => {
-                const w = this.obterCodificador();
-                const fim = (e: MessageEvent<RespostaCodificador>) => {
-                    if (e.data.id !== id) return;
-                    w.removeEventListener('message', fim);
-                    if (e.data.t === 'erro') falha(new Error(e.data.mensagem)); else ok();
-                };
-                w.addEventListener('message', fim);
-            });
-            this.enviar({ t: 'abrir', id, pasta: dir, nome, formato, taxa: TAXA, kbps: this.mp3Kbps });
-            const passo = TAXA * 5;
-            for (let i = 0; i < l0.length; i += passo) {
-                const l = l0.slice(i, i + passo);
-                const r = r0.slice(i, i + passo);
-                this.enviar({ t: 'pcm', id, l, r }, [l.buffer, r.buffer]);
-            }
-            this.enviar({ t: 'fechar', id, descartar: false });
-            await pronto;
+            const { l, r } = await this.descodificar(await h.getFile());
+            await this.codificarFicheiro(dir, h.name.replace(/\.webm$/i, `.${formato}`), formato, l, r);
             feitos++;
             progresso(feitos, lista.length);
         }
@@ -1042,6 +1177,8 @@ export function instalarMotorNavegador(): MotorNavegador {
         return fetchReal(entrada, init);
     };
     (window as unknown as { __aguiaUrlAudio?: (n: string) => string | undefined }).__aguiaUrlAudio = (n) => motor.urlAudio(n);
+    (window as unknown as { __aguiaImportar?: (f: File, pasta: string) => Promise<string> }).__aguiaImportar = (f, pasta) =>
+        motor.importar(f, pasta);
     instalado = motor;
     return motor;
 }

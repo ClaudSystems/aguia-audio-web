@@ -15,6 +15,7 @@ import {
     Music4,
     Folder,
     Filter,
+    Upload,
 } from 'lucide-react';
 import { Track, Folder as FolderType } from '../types';
 
@@ -28,6 +29,10 @@ interface TrackListProps {
     onRename: (id: string, newName: string) => void;
     onChangeFolder: (trackId: string, folderName: string) => void;
     onDeleteAll: () => void;
+    /** Importar um ficheiro de áudio de outra pasta (para editar). */
+    onImport?: () => void;
+    importLabel?: string;
+    importTitle?: string;
     lastRecording: Track | null;
     title: string;
     noRecordingsLabel: string;
@@ -65,6 +70,9 @@ export const TrackList: React.FC<TrackListProps> = ({
                                                         onRename,
                                                         onChangeFolder,
                                                         onDeleteAll,
+                                                        onImport,
+                                                        importLabel,
+                                                        importTitle,
                                                         lastRecording,
                                                         title,
                                                         noRecordingsLabel,
@@ -236,6 +244,18 @@ export const TrackList: React.FC<TrackListProps> = ({
                             <option value="name" className="bg-slate-900 text-slate-200">{nameLabel}</option>
                         </select>
                     </div>
+
+                    {onImport && (
+                        <button
+                            id="import-audio-btn"
+                            onClick={onImport}
+                            className="px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-300 hover:text-amber-200 bg-amber-950/30 hover:bg-amber-950/50 border border-amber-700/40 transition-colors flex items-center gap-1.5 cursor-pointer"
+                            title={importTitle}
+                        >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{importLabel}</span>
+                        </button>
+                    )}
 
                     {tracks.length > 0 && (
                         <button

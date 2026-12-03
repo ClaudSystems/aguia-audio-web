@@ -683,6 +683,10 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
             setTimeout(() => playNextTrackRef.current?.(), 300);
         };
 
+        audio.onloadedmetadata = () => {
+            if (audio.duration && Number.isFinite(audio.duration)) setPlaybackDuration(audio.duration);
+        };
+
         audio.ontimeupdate = () => {
             setPlaybackTime(audio.currentTime);
             if (audio.duration && !isNaN(audio.duration)) setPlaybackDuration(audio.duration);
@@ -706,6 +710,42 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
             setErrorMessage('Falha ao reproduzir');
         });
     }, [activePlaybackTrack, isPlayingAudio, outputVolume, playbackRate]);
+
+    /**
+     * Importa um ficheiro de áudio de outra pasta para a pasta ativa (para o editar).
+     * Devolve o nome com que ficou guardado, ou null se falhou.
+     */
+    const importAudio = useCallback(async (file: File): Promise<string | null> => {
+        setErrorMessage(null);
+        try {
+            const noNavegador = (window as unknown as {
+                __aguiaImportar?: (f: File, pasta: string) => Promise<string>;
+            }).__aguiaImportar;
+            let nome: string;
+            if (noNavegador) {
+                nome = await noNavegador(file, activeFolder);
+            } else {
+                const corpo = new FormData();
+                corpo.append('file', file, file.name);
+                corpo.append('folder', activeFolder);
+                const r = await fetch(`${API_URL}/api/import`, { method: 'POST', body: corpo });
+                if (r.status === 404 || r.status === 405) {
+                    throw new Error('o motor instalado é antigo; descarregue e instale o motor de novo a partir do site');
+                }
+                const dados = await r.json().catch(() => ({}));
+                if (!r.ok || !dados.success) throw new Error(dados.error || `erro ${r.status}`);
+                nome = dados.filename;
+            }
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+                wsRef.current.send(JSON.stringify({ action: 'get_recordings' }));
+                wsRef.current.send(JSON.stringify({ action: 'get_folders' }));
+            }
+            return nome;
+        } catch (e) {
+            setErrorMessage(`Não foi possível importar "${file.name}": ${(e as Error).message}`);
+            return null;
+        }
+    }, [activeFolder]);
 
     const setHarmonizeEnabled = useCallback((enabled: boolean) => {
         setHarmonizeEnabledState(enabled);
@@ -1043,6 +1083,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         harmonizeFolder,
         clearHarmonize,
         editTrack,
+        importAudio,
         editBusy,
         editResult,
         harmonizeEnabled,
