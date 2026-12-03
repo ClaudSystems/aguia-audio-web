@@ -644,6 +644,9 @@ export class MotorNavegador {
             case 'edit_track':
                 await this.editar(d);
                 return;
+            case 'compress_track':
+                await this.comprimir(d);
+                return;
             case 'clear_harmonize':
                 this.emitir('recordings', await this.listarGravacoes());
                 return;
@@ -1038,7 +1041,7 @@ export class MotorNavegador {
         return { l, r: audio.numberOfChannels > 1 ? audio.getChannelData(1) : l };
     }
 
-    private codificarFicheiro(dir: FileSystemDirectoryHandle, nome: string, formato: 'mp3' | 'wav' | 'opus', l0: Float32Array, r0: Float32Array): Promise<void> {
+    private codificarFicheiro(dir: FileSystemDirectoryHandle, nome: string, formato: 'mp3' | 'wav' | 'opus', l0: Float32Array, r0: Float32Array, kbps?: number): Promise<void> {
         const id = this.proximoId++;
         const pronto = new Promise<void>((ok, falha) => {
             const w = this.obterCodificador();
@@ -1049,7 +1052,7 @@ export class MotorNavegador {
             };
             w.addEventListener('message', fim);
         });
-        this.enviar({ t: 'abrir', id, pasta: dir, saidas: [{ nome, formato, kbps: formato === 'opus' ? this.opusKbps : this.mp3Kbps }], taxa: TAXA });
+        this.enviar({ t: 'abrir', id, pasta: dir, saidas: [{ nome, formato, kbps: kbps ?? (formato === 'opus' ? this.opusKbps : this.mp3Kbps) }], taxa: TAXA });
         const passo = TAXA * 5;
         for (let i = 0; i < l0.length; i += passo) {
             const l = l0.slice(i, i + passo);
@@ -1117,6 +1120,41 @@ export class MotorNavegador {
         } catch (e) {
             return { success: false, error: (e as Error).message };
         }
+    }
+
+    /** Cópia mais leve de uma faixa (MP3 ou Opus com menos kbps), com o sufixo _reduzido. */
+    private async comprimir(d: Record<string, unknown>) {
+        const pastaNome = !d.folder || d.folder === 'main' ? 'main' : String(d.folder);
+        const res: Record<string, unknown> = { success: false, folder: pastaNome, outputs: [] as string[], original_deleted: false };
+        const nome = String(d.filename ?? '');
+        try {
+            const formato = d.format === 'opus' ? 'opus' : 'mp3';
+            const kbps = Math.round(Number(d.kbps));
+            const validos = formato === 'opus' ? [16, 24, 32, 48, 64, 96, 128] : [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192];
+            if (!validos.includes(kbps)) throw new Error('qualidade invalida');
+            if (formato === 'opus' && !this.temPro) throw new Error('Opus é uma funcionalidade Pro');
+            if (formato === 'opus' && !(await this.opusOk)) throw new Error('este browser não grava Opus; escolha MP3');
+            const dir = await this.dirDe(pastaNome);
+            if (!dir || !nome || !(await this.existe(dir, nome))) throw new Error('faixa nao encontrada');
+            const { l, r } = await this.descodificar(await (await dir.getFileHandle(nome)).getFile());
+            const saida = await this.nomeLivre(dir, `${nome.replace(/\.[^.]+$/, '')}_reduzido`, `.${formato}`);
+            try {
+                await this.codificarFicheiro(dir, saida, formato, l, r, kbps);
+            } catch (e) {
+                try { await dir.removeEntry(saida); } catch { /* ignorar */ }
+                throw new Error(`falha ao gravar a nova faixa: ${(e as Error).message}`);
+            }
+            res.outputs = [saida];
+            res.success = true;
+            if (d.delete_original) {
+                try { await dir.removeEntry(nome); res.original_deleted = true; } catch { /* fica a original */ }
+            }
+        } catch (e) {
+            res.error = (e as Error).message;
+        }
+        this.emitir('edit_track_done', res);
+        this.emitir('recordings', await this.listarGravacoes());
+        this.emitir('folders', await this.listarPastas());
     }
 
     /** Cortar ou dividir uma faixa (as mesmas operações e nomes do motor). */

@@ -9,6 +9,7 @@ import { ActivePlayerBar } from './components/ActivePlayerBar';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { HarmonizeModal } from './components/HarmonizeModal';
 import { TrackEditorModal } from './components/TrackEditorModal';
+import { CompressModal } from './components/CompressModal';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { Language } from './types';
 import { getTranslation } from './i18n';
@@ -43,6 +44,7 @@ export default function App() {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [showHarmonize, setShowHarmonize] = useState(false);
     const [showEditor, setShowEditor] = useState(false);
+    const [showCompress, setShowCompress] = useState(false);
     // Importar um áudio de outra pasta: depois de aparecer na lista, abre-se no leitor e no editor
     const importInputRef = React.useRef<HTMLInputElement>(null);
     const [importedName, setImportedName] = useState<string | null>(null);
@@ -149,6 +151,7 @@ export default function App() {
         harmonizeFolder,
         clearHarmonize,
         editTrack,
+        compressTrack,
         importAudio,
         editBusy,
         editResult,
@@ -650,6 +653,29 @@ export default function App() {
                         t={(key) => getTranslation(language, key as any)}
                     />
 
+                    <CompressModal
+                        show={showCompress && !!activePlaybackTrack}
+                        onClose={() => setShowCompress(false)}
+                        filename={activePlaybackTrack?.filename ?? ''}
+                        sizeBytes={activePlaybackTrack?.size ?? 0}
+                        duration={playbackDuration}
+                        hasProAccess={hasProAccess}
+                        onOpenPremium={openPremiumModal}
+                        busy={editBusy}
+                        onRun={({ format, kbps, deleteOriginal }) => {
+                            if (!activePlaybackTrack) return;
+                            const params = { filename: activePlaybackTrack.filename, folder: activePlaybackTrack.path, format, kbps, deleteOriginal };
+                            setShowCompress(false);
+                            if (deleteOriginal) {
+                                stopPlayback();  // liberta o ficheiro antes de o apagar
+                                window.setTimeout(() => compressTrack(params), 400);
+                            } else {
+                                compressTrack(params);
+                            }
+                        }}
+                        t={(key) => getTranslation(language, key as any)}
+                    />
+
                     <HarmonizeModal
                         show={showHarmonize}
                         onClose={() => setShowHarmonize(false)}
@@ -701,6 +727,8 @@ export default function App() {
                         onHarmonize={() => setShowHarmonize(true)}
                         onEdit={() => setShowEditor(true)}
                         editLabel={getTranslation(language, 'edit_button')}
+                        onCompress={() => setShowCompress(true)}
+                        compressLabel={getTranslation(language, 'compress_button')}
                         harmonizeEditingLabel={getTranslation(language, 'edit_working')}
                         harmonizeLabel={getTranslation(language, 'harm_button')}
                         harmonizeProgress={harmonizeProgress ?? (editBusy ? { phase: 'editing', current: 0, total: 0, filename: activePlaybackTrack?.filename ?? '' } : null)}

@@ -17,6 +17,7 @@ import {
     Trash2,
     Scale,
     Scissors,
+    Minimize2,
 } from 'lucide-react';
 import { Track, RepeatMode } from '../types';
 
@@ -58,6 +59,8 @@ interface ActivePlayerBarProps {
     deleteTrackLabel: string;
     onHarmonize: () => void;
     onEdit: () => void;
+    onCompress?: () => void;
+    compressLabel?: string;
     editLabel: string;
     harmonizeEditingLabel?: string;
     harmonizeLabel: string;
@@ -104,6 +107,8 @@ export const ActivePlayerBar: React.FC<ActivePlayerBarProps> = ({
                                                                     deleteTrackLabel,
                                                                     onHarmonize,
                                                                     onEdit,
+                                                                    onCompress,
+                                                                    compressLabel,
                                                                     editLabel,
                                                                     harmonizeEditingLabel,
                                                                     harmonizeLabel,
@@ -336,6 +341,17 @@ export const ActivePlayerBar: React.FC<ActivePlayerBarProps> = ({
                     >
                         <Scissors className="w-3.5 h-3.5" />
                     </button>
+
+                    {/* Reduzir o tamanho do ficheiro */}
+                    {onCompress && (
+                        <button
+                            onClick={onCompress}
+                            className="p-2 rounded-lg bg-slate-800/80 hover:bg-sky-600/80 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                            title={compressLabel}
+                        >
+                            <Minimize2 className="w-3.5 h-3.5" />
+                        </button>
+                    )}
 
                     {/* Harmonizar volume da pasta */}
                     <button

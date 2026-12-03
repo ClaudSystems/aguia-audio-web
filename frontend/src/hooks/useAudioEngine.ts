@@ -818,12 +818,24 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         }));
     }, []);
 
+    /** Cópia mais leve da faixa (outro bitrate/formato). O resultado chega como edit_track_done. */
+    const compressTrack = useCallback((p: { filename: string; folder: string; format: string; kbps: number; deleteOriginal: boolean }) => {
+        if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+        setEditResult(null);
+        setEditBusy(true);
+        wsRef.current.send(JSON.stringify({
+            action: 'compress_track', filename: p.filename, folder: p.folder, format: p.format,
+            kbps: p.kbps, delete_original: p.deleteOriginal,
+        }));
+    }, []);
+
     useEffect(() => {
         if (!editBusy) return;
+        // Recodificar uma gravação longa demora: 15 min antes de desistir.
         const id = window.setTimeout(() => {
             setEditBusy(false);
-            setEditResult({ success: false, error: 'sem resposta do backend (reinicie a aplicacao)' });
-        }, 180000);
+            setEditResult({ success: false, error: 'sem resposta do motor (se o motor é antigo, instale a versão nova)' });
+        }, 900000);
         return () => window.clearTimeout(id);
     }, [editBusy]);
 
@@ -1128,6 +1140,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         harmonizeFolder,
         clearHarmonize,
         editTrack,
+        compressTrack,
         importAudio,
         editBusy,
         editResult,
