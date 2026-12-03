@@ -18,6 +18,8 @@ class Conta(Base):
     senha_hash: Mapped[str | None] = mapped_column(String(255))
     email_verificado: Mapped[bool] = mapped_column(Boolean, default=False)
     termos_aceites_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Início do teste Pro de 30 dias do modo browser (um por conta).
+    teste_inicio: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -5,6 +5,7 @@
 // na pasta que o utilizador escolheu (File System Access API, Chrome/Edge).
 import { escolherPasta, pastaGuardada, suportaPastas, temPermissao } from './pasta';
 import type { PedidoCodificador, RespostaCodificador } from './codificador.worker';
+import { api } from '../api';
 
 const BASE_HTTP = 'http://127.0.0.1:8000';
 const BASE_WS = 'ws://127.0.0.1:8000';
@@ -22,6 +23,14 @@ const EQ_MAX_PRESETS = 5;
 const BLOCO = 4096;
 
 type Fonte = 'system' | 'microphone' | 'mixed';
+interface EstadoTeste {
+    active: boolean;
+    started: boolean;
+    days_remaining: number;
+    trial_start?: number;
+    trial_duration_days: number;
+    started_now?: boolean;
+}
 type Msg = { type: string; data?: unknown };
 
 interface Gravacao {
@@ -139,6 +148,7 @@ export class MotorNavegador {
         if (typeof def.mp3Bitrate === 'string') this.mp3Kbps = parseInt(def.mp3Bitrate, 10) || 192;
         if (typeof def.enableSpectrum === 'boolean') this.espectro = def.enableSpectrum;
         void this.carregarPasta();
+        void this.teste();
     }
 
     // ─── Estado para a barra do modo browser ──────────────────────────────
@@ -187,15 +197,18 @@ export class MotorNavegador {
         if (this.permissao) await this.atualizarListas();
     }
 
-    // ─── Teste Pro de 30 dias (como na app desktop), guardado neste browser ─────
-    private teste() {
-        const inicio = ler<{ inicio: number | null }>('aguia.motorweb.teste.v1', { inicio: null }).inicio;
-        if (!inicio) return { active: false, started: false, days_remaining: 0 };
-        const restantes = Math.max(0, DIAS_TESTE - (Date.now() / 1000 - inicio) / 86400);
-        return { active: restantes > 0, started: true, days_remaining: Math.floor(restantes), trial_start: inicio, trial_duration_days: DIAS_TESTE };
+    // ─── Teste Pro de 30 dias (como na app desktop), um por conta, no servidor ───
+    private estadoTeste: EstadoTeste = { active: false, started: false, days_remaining: 0, trial_duration_days: DIAS_TESTE };
+    private async teste(iniciar = false): Promise<EstadoTeste> {
+        try {
+            this.estadoTeste = await api<EstadoTeste>(iniciar ? '/teste/iniciar' : '/teste', iniciar ? { metodo: 'POST' } : {});
+        } catch {
+            /* sem rede ou sem sessão: fica o último estado conhecido */
+        }
+        return this.estadoTeste;
     }
     private get temPro() {
-        return this.teste().active;
+        return this.estadoTeste.active;
     }
 
     // ─── EQ de 10 bandas na entrada (como o motor) ───────────────────────────
@@ -608,18 +621,16 @@ export class MotorNavegador {
             case '/api/recordings':
                 return json(await this.listarGravacoes());
             case '/api/trial/status':
-                return json(this.teste());
+                return json(await this.teste());
             case '/api/trial/start': {
-                const t = this.teste();
-                if (t.started) return json({ started: false, trial_start: t.trial_start, reason: 'já iniciado' });
-                const inicio = Date.now() / 1000;
-                escrever('aguia.motorweb.teste.v1', { inicio });
-                return json({ started: true, trial_start: inicio, days: DIAS_TESTE });
+                const t = await this.teste(true);
+                if (!t.started_now) return json({ started: false, trial_start: t.trial_start, reason: 'já iniciado' });
+                return json({ started: true, trial_start: t.trial_start, days: t.trial_duration_days });
             }
             case '/api/premium/status':
                 return json({ is_premium: false, license: null });
             case '/api/pro/status':
-                return json({ is_premium: false, has_pro_access: this.temPro, trial: this.teste() });
+                return json({ is_premium: false, has_pro_access: this.temPro, trial: await this.teste() });
             case '/api/premium/activate':
                 return json({ success: false, error: 'Para ativar uma licença Pro, instale o motor.' });
             case '/api/premium/deactivate':
