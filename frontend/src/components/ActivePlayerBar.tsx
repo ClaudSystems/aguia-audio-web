@@ -1,3 +1,4 @@
+import { descarregarFaixa } from '../utils/descarregar';
 import React from 'react';
 import {
     Play,
@@ -120,14 +121,7 @@ export const ActivePlayerBar: React.FC<ActivePlayerBarProps> = ({
     };
 
     const handleDownload = () => {
-        if (track.blobUrl) {
-            const a = document.createElement('a');
-            a.href = track.blobUrl;
-            a.download = track.filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-        }
+        descarregarFaixa(track).catch((e) => alert(`Não foi possível descarregar "${track.filename}": ${(e as Error).message}`));
     };
 
     const speedOptions = [0.8, 1.0, 1.25, 1.5, 2.0];
