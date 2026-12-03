@@ -43,6 +43,9 @@ export default function App() {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [showHarmonize, setShowHarmonize] = useState(false);
     const [showEditor, setShowEditor] = useState(false);
+    // Importar um áudio de outra pasta: depois de aparecer na lista, abre-se no leitor e no editor
+    const importInputRef = React.useRef<HTMLInputElement>(null);
+    const [importedName, setImportedName] = useState<string | null>(null);
     const [showTrackList, setShowTrackList] = useState<boolean>(() => {
         try { return localStorage.getItem('aguia.showTrackList.v1') !== 'off'; } catch { return true; }
     });
@@ -146,6 +149,7 @@ export default function App() {
         harmonizeFolder,
         clearHarmonize,
         editTrack,
+        importAudio,
         editBusy,
         editResult,
         harmonizeEnabled,
@@ -198,6 +202,23 @@ export default function App() {
     } = useAudioEngine(settings.rootDirectory);
 
     const eq = useEq(wsRef);
+
+    useEffect(() => {
+        if (!importedName) return;
+        const track = allTracks.find((t) => t.filename === importedName);
+        if (!track) return;
+        setImportedName(null);
+        if (activePlaybackTrack?.id !== track.id) playTrack(track);
+        setShowEditor(true);
+    }, [importedName, allTracks, activePlaybackTrack, playTrack]);
+
+    const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        const name = await importAudio(file);
+        if (name) setImportedName(name);
+    };
 
     const language = settings.language as Language;
     const hasProAccess = isPremium || isTrialActive;
@@ -255,6 +276,13 @@ export default function App() {
 
     return (
         <div className="min-h-screen bg-[#070a12] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950 font-sans pb-36">
+            <input
+                ref={importInputRef}
+                type="file"
+                accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.aac,.flac,.webm,.wma"
+                className="hidden"
+                onChange={handleImportFile}
+            />
             <EulaModal
                 show={showEula}
                 onAccept={acceptEula}
@@ -557,6 +585,9 @@ export default function App() {
                                 onRename={renameTrack}
                                 onChangeFolder={changeTrackFolder}
                                 onDeleteAll={() => setShowDeleteModal(true)}
+                                onImport={() => importInputRef.current?.click()}
+                                importLabel={getTranslation(language, 'import_audio')}
+                                importTitle={getTranslation(language, 'import_audio_title')}
                                 lastRecording={lastRecording}
                                 title={getTranslation(language, 'recordings')}
                                 noRecordingsLabel={getTranslation(language, 'no_recordings')}
