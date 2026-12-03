@@ -4,7 +4,8 @@
 // Grava com o Web Audio, codifica em MP3 (ou WAV) num Worker e escreve as faixas
 // na pasta que o utilizador escolheu (File System Access API, Chrome/Edge).
 import { escolherPasta, pastaGuardada, suportaPastas, temPermissao } from './pasta';
-import type { PedidoCodificador, RespostaCodificador } from './codificador.worker';
+import type { PedidoCodificador, PedidoSaida, RespostaCodificador } from './codificador.worker';
+import { suportaOpus } from './opusOgg';
 import { api } from '../api';
 
 const BASE_HTTP = 'http://127.0.0.1:8000';
@@ -47,6 +48,7 @@ interface Gravacao {
     pausaTotal: number;
     faixa: { id: number; amostras: number } | null;
     dir: FileSystemDirectoryHandle;
+    opus: boolean; // o browser sabe codificar Opus
     silencio: number;
     anterior: { l: Float32Array; r: Float32Array } | null;
     temporizador?: number;
@@ -130,6 +132,9 @@ export class MotorNavegador {
     volumeMic = 1.0;
     volumeEntrada = 0.8;
     mp3Kbps = 192;
+    formatoSaida: 'mp3' | 'opus' | 'both' = 'mp3';
+    opusKbps = 96;
+    private opusOk: Promise<boolean> = suportaOpus();
     espectro = true;
     webm = 0;
     eqLigado = false;
@@ -148,8 +153,16 @@ export class MotorNavegador {
         const def = ler<Record<string, unknown>>('aguia.motorweb.definicoes.v1', {});
         if (typeof def.mp3Bitrate === 'string') this.mp3Kbps = parseInt(def.mp3Bitrate, 10) || 192;
         if (typeof def.enableSpectrum === 'boolean') this.espectro = def.enableSpectrum;
+        this.lerFormato(def);
         void this.carregarPasta();
         void this.teste();
+    }
+
+    /** Formato e qualidade escolhidos nas definições (Concluído grava-os em /api/settings). */
+    private lerFormato(def: Record<string, unknown>) {
+        if (def.outputFormat === 'mp3' || def.outputFormat === 'opus' || def.outputFormat === 'both') this.formatoSaida = def.outputFormat;
+        if (typeof def.opusBitrate === 'string') this.opusKbps = parseInt(def.opusBitrate, 10) || 96;
+        if (typeof def.mp3Bitrate === 'string') this.mp3Kbps = parseInt(def.mp3Bitrate, 10) || this.mp3Kbps;
     }
 
     // ─── Estado para a barra do modo browser ──────────────────────────────
@@ -535,13 +548,19 @@ export class MotorNavegador {
                 this.emitirEstado();
                 return;
             }
-            case 'set_output_format':
-                if (d.format !== 'mp3') {
+            case 'set_output_format': {
+                const f = d.format;
+                if (f !== 'mp3' && f !== 'opus' && f !== 'both') return;
+                if (f !== 'mp3') {
                     if (!this.temPro) { precisaPro('Opus é uma funcionalidade Pro.'); return; }
-                    this.aviso('so_motor', 'No browser as gravações são em MP3. Para Opus, instale o motor.', 'info');
+                    if (!(await this.opusOk)) {
+                        this.aviso('so_motor', 'Este browser não grava Opus; as gravações ficam em MP3. Use o Chrome ou o Edge atualizados, ou instale o motor.', 'warning');
+                    }
                 }
+                this.formatoSaida = f;
                 this.emitirEstado();
                 return;
+            }
             case 'get_eq_state':
                 this.emitir('eq_state', this.estadoEq());
                 return;
@@ -584,9 +603,12 @@ export class MotorNavegador {
                 this.espectro = !!d.enabled;
                 this.emitirEstado();
                 return;
-            case 'set_opus_bitrate':
-                if (!this.temPro) precisaPro('Opus é Pro.');
+            case 'set_opus_bitrate': {
+                if (!this.temPro) { precisaPro('Opus é Pro.'); return; }
+                const b = parseInt(String(d.bitrate ?? '96k'), 10);
+                if ([64, 96, 128, 192].includes(b)) this.opusKbps = b;
                 return;
+            }
             case 'set_auto_stop_silence':
             case 'set_ignore_windows_sounds':
                 if (!this.temPro) { precisaPro('Funcionalidade Pro.'); return; }
@@ -628,6 +650,7 @@ export class MotorNavegador {
                 if (metodo === 'POST') {
                     escrever('aguia.motorweb.definicoes.v1', corpo);
                     if (typeof corpo.enableSpectrum === 'boolean') this.espectro = corpo.enableSpectrum;
+                    this.lerFormato(corpo);
                     return json({ success: true });
                 }
                 return json(ler<Record<string, unknown>>('aguia.motorweb.definicoes.v1', {}));
@@ -684,9 +707,10 @@ export class MotorNavegador {
         }
         if (r.t === 'fechado') {
             this.faixasSessao++;
-            if (r.ficheiro) {
-                this.urls.set(r.nome, URL.createObjectURL(r.ficheiro));
-                this.versoes.set(r.nome, `${r.ficheiro.size}:${r.ficheiro.lastModified}`);
+            for (const f of [{ nome: r.nome, ficheiro: r.ficheiro }, ...r.outros]) {
+                if (!f.ficheiro) continue;
+                this.urls.set(f.nome, URL.createObjectURL(f.ficheiro));
+                this.versoes.set(f.nome, `${f.ficheiro.size}:${f.ficheiro.lastModified}`);
             }
             this.emitir('track_saved', { filename: r.nome, duration: r.segundos, size: r.bytes, created: r.criado, format: r.nome.split('.').pop() });
             this.emitirEstado();
@@ -785,7 +809,7 @@ export class MotorNavegador {
         this.g = {
             ctx, fluxos, no, analisador, entrada, filtros, ganhoSistema, ganhoMic,
             inicio: performance.now(), pausadoEm: null, pausaTotal: 0,
-            faixa: null, dir, silencio: 0, anterior: null,
+            faixa: null, dir, silencio: 0, anterior: null, opus: await this.opusOk,
             dispositivo: [nomeDisp(sistema), nomeDisp(mic)].filter(Boolean).join(' + ') || 'browser',
         };
         this.faixasSessao = 0;
@@ -817,7 +841,17 @@ export class MotorNavegador {
         const id = this.proximoId++;
         g.faixa = { id, amostras: 0 };
         g.silencio = 0;
-        this.enviar({ t: 'abrir', id, pasta: g.dir, nome: nomeFaixa(0, 'mp3'), formato: 'mp3', taxa: TAXA, kbps: this.mp3Kbps });
+        this.enviar({ t: 'abrir', id, pasta: g.dir, saidas: this.saidasGravacao(), taxa: TAXA });
+    }
+
+    /** Ficheiros de cada faixa, como no motor: MP3, Opus ou os dois. Sem Pro ou sem Opus no browser: MP3. */
+    private saidasGravacao(): PedidoSaida[] {
+        const opus = this.formatoSaida !== 'mp3' && this.temPro && this.g?.opus;
+        const base = nomeFaixa(0, 'x').replace(/\.x$/, '');
+        const mp3: PedidoSaida = { nome: `${base}.mp3`, formato: 'mp3', kbps: this.temPro ? this.mp3Kbps : 128 };
+        if (!opus) return [mp3];
+        const o: PedidoSaida = { nome: `${base}.opus`, formato: 'opus', kbps: this.opusKbps };
+        return this.formatoSaida === 'both' ? [mp3, o] : [o];
     }
 
     private fecharFaixa(minimo: number) {
@@ -945,7 +979,7 @@ export class MotorNavegador {
         return { l, r: audio.numberOfChannels > 1 ? audio.getChannelData(1) : l };
     }
 
-    private codificarFicheiro(dir: FileSystemDirectoryHandle, nome: string, formato: 'mp3' | 'wav', l0: Float32Array, r0: Float32Array): Promise<void> {
+    private codificarFicheiro(dir: FileSystemDirectoryHandle, nome: string, formato: 'mp3' | 'wav' | 'opus', l0: Float32Array, r0: Float32Array): Promise<void> {
         const id = this.proximoId++;
         const pronto = new Promise<void>((ok, falha) => {
             const w = this.obterCodificador();
@@ -956,7 +990,7 @@ export class MotorNavegador {
             };
             w.addEventListener('message', fim);
         });
-        this.enviar({ t: 'abrir', id, pasta: dir, nome, formato, taxa: TAXA, kbps: this.mp3Kbps });
+        this.enviar({ t: 'abrir', id, pasta: dir, saidas: [{ nome, formato, kbps: formato === 'opus' ? this.opusKbps : this.mp3Kbps }], taxa: TAXA });
         const passo = TAXA * 5;
         for (let i = 0; i < l0.length; i += passo) {
             const l = l0.slice(i, i + passo);
@@ -986,7 +1020,7 @@ export class MotorNavegador {
         const ext = (f.name.match(/\.[^.]+$/)?.[0] ?? '').toLowerCase();
         const base = f.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'importado';
         let nome: string;
-        if (ext === '.mp3' || ext === '.wav') {
+        if (ext === '.mp3' || ext === '.wav' || ext === '.opus') {
             nome = await this.nomeLivre(dir, base, ext);
             const w = await (await dir.getFileHandle(nome, { create: true })).createWritable();
             await f.stream().pipeTo(w);
@@ -1015,7 +1049,8 @@ export class MotorNavegador {
             if (!dir || !nome || !(await this.existe(dir, nome))) throw new Error('faixa nao encontrada');
             const ext = (nome.match(/\.[^.]+$/)?.[0] ?? '').toLowerCase();
             const base = nome.replace(/\.[^.]+$/, '');
-            const formato: 'mp3' | 'wav' = ext === '.wav' ? 'wav' : 'mp3';
+            // Mantém o formato da faixa (como o motor); Opus só se o browser o souber gravar.
+            const formato: 'mp3' | 'wav' | 'opus' = ext === '.wav' ? 'wav' : ext === '.opus' && (await this.opusOk) ? 'opus' : 'mp3';
             const extSaida = `.${formato}`;
             const { l, r } = await this.descodificar(await (await dir.getFileHandle(nome)).getFile());
             const dur = l.length / TAXA;
