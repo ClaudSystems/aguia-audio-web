@@ -262,7 +262,6 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                     } else if (type === 'status') {
                         if (payload && payload.recording !== undefined) {
                             if (payload.recording) {
-                                setRecordingState('recording');
                                 // Sincronizar com o backend: se ja estava a gravar
                                 // antes (ex: gravacao em background), usar o elapsed
                                 // que o backend envia em vez de comecar do zero.
@@ -271,8 +270,16 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                                 } else {
                                     startTimeRef.current = Date.now();
                                 }
-                                trackStartTimeRef.current = Date.now();
-                                startTimer();
+                                if (payload.paused) {
+                                    // Em pausa: o relógio fica parado (antes voltava a contar).
+                                    setRecordingState('paused');
+                                    stopTimer();
+                                    setElapsedMs(Date.now() - startTimeRef.current);
+                                } else {
+                                    setRecordingState('recording');
+                                    trackStartTimeRef.current = Date.now();
+                                    startTimer();
+                                }
                             } else {
                                 setRecordingState('idle');
                                 stopTimer();
@@ -325,6 +332,10 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                         setEditResult(payload);
                     } else if (type === 'harmonize_progress') {
                         setHarmonizeProgress(payload);
+                    } else if (type === 'move_track_done') {
+                        if (payload && payload.success === false) {
+                            setErrorMessage(`Não foi possível mover a faixa: ${payload.error || 'erro desconhecido'}`);
+                        }
                     } else if (type === 'harmonize_done') {
                         setHarmonizeProgress(null);
                         setHarmonizeResult(payload);
@@ -1014,8 +1025,14 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         }
     }, [selectedFolder]);
 
+    // Mover a faixa para outra pasta (antes só mudava a etiqueta no ecrã; o ficheiro ficava onde estava).
     const changeTrackFolder = useCallback((trackId: string, newFolder: string) => {
+        const track = tracksRef.current.find((t) => t.id === trackId);
+        if (!track || track.path === newFolder) return;
         setTracks((prev) => prev.map((t) => (t.id === trackId ? { ...t, path: newFolder } : t)));
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({ action: 'move_track', filename: track.filename, from: track.path || 'main', to: newFolder }));
+        }
     }, []);
 
     const refreshAudioDevices = useCallback(async () => {
@@ -1023,6 +1040,10 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
     }, []);
 
     const filteredTracks = selectedFolder ? tracks.filter((t) => t.path === selectedFolder) : tracks;
+    // A pasta principal mostrava sempre 0 faixas: a contagem vem das gravações.
+    const foldersWithCounts = folders.map((f) =>
+        f.name === 'main' ? { ...f, track_count: tracks.filter((t) => (t.path || 'main') === 'main').length } : f,
+    );
 
     return {
         // Expor o WebSocket ref para o hook useEq
@@ -1043,7 +1064,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         telemetry,
         tracks: filteredTracks,
         allTracks: tracks,
-        folders,
+        folders: foldersWithCounts,
         activeFolder,
         setActiveFolder: setActiveFolderName,
         selectedFolder,

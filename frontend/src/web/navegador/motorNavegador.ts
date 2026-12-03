@@ -45,6 +45,9 @@ interface Gravacao {
     faixa: { id: number; amostras: number } | null;
     dir: FileSystemDirectoryHandle;
     opus: boolean; // o browser sabe codificar Opus
+    silencioContinuo: number; // para a paragem automática por silêncio
+    somRetoma: number;
+    autoPausado: boolean;
     silencio: number;
     anterior: { l: Float32Array; r: Float32Array } | null;
     temporizador?: number;
@@ -130,6 +133,7 @@ export class MotorNavegador {
     mp3Kbps = 192;
     // Corte por silêncio: vem do painel "Configurações de silêncio" (set_silence_config).
     limiarDb = -42;
+    autoPararSeg = 0; // Smart Cut: 0 = desligado
     silencioMin = 1.8;
     faixaMin = 5.0;
     formatoSaida: 'mp3' | 'opus' | 'both' = 'mp3';
@@ -277,9 +281,9 @@ export class MotorNavegador {
             auto_split: this.autoSplit,
             processing_state: 'idle',
             processing_progress: 0,
-            auto_stop_silence_seconds: 0,
-            continuous_silence_seconds: 0,
-            auto_paused: false,
+            auto_stop_silence_seconds: this.autoPararSeg,
+            continuous_silence_seconds: g?.silencioContinuo ?? 0,
+            auto_paused: !!g?.autoPausado,
             enable_spectrum: this.espectro,
             eq: this.estadoEq(),
             active_folder: this.pastaAtiva,
@@ -496,6 +500,11 @@ export class MotorNavegador {
                 }
                 this.emitir('recordings', await this.listarGravacoes());
                 return;
+            case 'move_track':
+                this.emitir('move_track_done', await this.mover(String(d.filename ?? ''), String(d.from ?? 'main'), String(d.to ?? 'main')));
+                this.emitir('recordings', await this.listarGravacoes());
+                this.emitir('folders', await this.listarPastas());
+                return;
             case 'rename':
                 try { await this.renomear(String(d.filename ?? ''), String(d.new_name ?? '')); } catch (e) { this.erro(`Erro ao mudar o nome: ${(e as Error).message}`); }
                 this.emitir('recordings', await this.listarGravacoes());
@@ -622,7 +631,12 @@ export class MotorNavegador {
             case 'set_auto_stop_silence':
             case 'set_ignore_windows_sounds':
                 if (!this.temPro) { precisaPro('Funcionalidade Pro.'); return; }
-                if (Number(d.seconds ?? 0) > 0 || d.enabled) this.aviso('so_motor', soMotor, 'info');
+                if (a === 'set_auto_stop_silence') {
+                    const sgs = Number(d.seconds ?? 0);
+                    this.autoPararSeg = Number.isFinite(sgs) && sgs > 0 ? Math.min(3600, sgs) : 0;
+                    this.emitirEstado();
+                }
+                // set_ignore_windows_sounds: só existe no Windows com o motor; no browser não se aplica.
                 return;
             case 'harmonize_folder':
                 this.emitir('harmonize_done', { success: false, error: soMotor });
@@ -819,7 +833,7 @@ export class MotorNavegador {
         this.g = {
             ctx, fluxos, no, analisador, entrada, filtros, ganhoSistema, ganhoMic,
             inicio: performance.now(), pausadoEm: null, pausaTotal: 0,
-            faixa: null, dir, silencio: 0, anterior: null, opus: await this.opusOk,
+            faixa: null, dir, silencio: 0, anterior: null, opus: await this.opusOk, silencioContinuo: 0, somRetoma: 0, autoPausado: false,
             dispositivo: [nomeDisp(sistema), nomeDisp(mic)].filter(Boolean).join(' + ') || 'browser',
         };
         this.faixasSessao = 0;
@@ -885,10 +899,23 @@ export class MotorNavegador {
         if (!g) return;
         const db = nivelDb(l, r);
         this.emitir('level', { db, bands: this.espectro ? this.bandas() : [] });
-        if (g.pausadoEm) return;
-
         const segs = l.length / TAXA;
         const silencio = db < this.limiarDb;
+        // Smart Cut em gravação contínua: retoma sozinho depois de 2 s de som.
+        if (g.pausadoEm && g.autoPausado) {
+            g.somRetoma = silencio ? 0 : g.somRetoma + segs;
+            if (g.somRetoma >= 2) {
+                g.autoPausado = false;
+                g.somRetoma = 0;
+                g.silencioContinuo = 0;
+                this.alternarPausa();
+                this.emitirEstado();
+            }
+            return;
+        }
+        if (g.pausadoEm) return;
+        if (this.autoPararSeg > 0 && this.pararPorSilencio(silencio, segs)) return;
+
         if (this.autoSplit) {
             if (!g.faixa) {
                 if (!silencio) {
@@ -907,6 +934,28 @@ export class MotorNavegador {
             if (!g.faixa) this.abrirFaixa();
             this.escreverBloco(l, r);
         }
+    }
+
+    /** Smart Cut (como o motor): corte automático pára a gravação; contínua fica em pausa até voltar o som. */
+    private pararPorSilencio(silencio: boolean, segs: number): boolean {
+        const g = this.g!;
+        if (!silencio) { g.silencioContinuo = 0; return false; }
+        g.silencioContinuo += segs;
+        const limite = this.autoSplit ? this.autoPararSeg * 1.2 : this.autoPararSeg;
+        this.emitir('silence_countdown', {
+            seconds_left: Math.max(0, limite - g.silencioContinuo), total: limite,
+            mode: this.autoSplit ? 'auto_split' : 'continuous',
+        });
+        if (g.silencioContinuo < limite) return false;
+        if (this.autoSplit) {
+            void this.parar();
+        } else {
+            g.autoPausado = true;
+            g.somRetoma = 0;
+            this.alternarPausa();
+            this.emitirEstado();
+        }
+        return true;
     }
 
     private bandas(): number[] {
@@ -1047,6 +1096,27 @@ export class MotorNavegador {
         this.emitir('folders', await this.listarPastas());
         this.emitir('recordings', await this.listarGravacoes());
         return nome;
+    }
+
+    /** Mover uma faixa para outra pasta (copia e apaga a original; _2, _3... se o nome já existir). */
+    private async mover(nome: string, de: string, para: string): Promise<{ success: boolean; filename?: string; error?: string }> {
+        try {
+            const origem = await this.dirDe(de);
+            const destino = await this.dirDe(para);
+            if (!origem || !destino || !nome || nome.includes('/') || !(await this.existe(origem, nome))) {
+                return { success: false, error: 'pasta ou faixa nao encontrada' };
+            }
+            if (await origem.isSameEntry(destino)) return { success: true, filename: nome };
+            const ext = (nome.match(/\.[^.]+$/)?.[0] ?? '');
+            const novo = await this.nomeLivre(destino, nome.slice(0, nome.length - ext.length), ext);
+            const f = await (await origem.getFileHandle(nome)).getFile();
+            const w = await (await destino.getFileHandle(novo, { create: true })).createWritable();
+            await f.stream().pipeTo(w);
+            await origem.removeEntry(nome);
+            return { success: true, filename: novo };
+        } catch (e) {
+            return { success: false, error: (e as Error).message };
+        }
     }
 
     /** Cortar ou dividir uma faixa (as mesmas operações e nomes do motor). */
