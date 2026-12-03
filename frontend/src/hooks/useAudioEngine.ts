@@ -21,6 +21,13 @@ const WS_URL = 'ws://127.0.0.1:8000/ws';
 const API_URL = 'http://127.0.0.1:8000';
 
 // Modo browser (sem motor, site aar.kwanga.cc): as faixas vêm da pasta escolhida no browser.
+const silenceMessage = (c: SilenceConfig) => ({
+    action: 'set_silence_config',
+    threshold_db: c.thresholdDb,
+    min_silence: c.minSilenceDuration,
+    min_track: c.minTrackDuration,
+});
+
 const urlNavegador = (nome: string): string | undefined =>
     (window as unknown as { __aguiaUrlAudio?: (n: string) => string | undefined }).__aguiaUrlAudio?.(nome);
 
@@ -33,11 +40,27 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
     const [timerMinutes, setTimerMinutes] = useState<number>(0);
     const [rootDirectory, setRootDirectory] = useState<string>(rootDirectoryParam);
 
-    const [silenceConfig, setSilenceConfig] = useState<SilenceConfig>({
-        thresholdDb: -42,
-        minSilenceDuration: 1.8,
-        minTrackDuration: 5,
+    // Configuração do corte por silêncio: guardada no browser e enviada ao motor
+    // (antes só mudava o ecrã; o motor cortava sempre com os seus valores fixos).
+    const [silenceConfig, setSilenceConfig] = useState<SilenceConfig>(() => {
+        const base: SilenceConfig = { thresholdDb: -42, minSilenceDuration: 1.8, minTrackDuration: 5 };
+        try {
+            const g = JSON.parse(localStorage.getItem('aguia.silence.v1') || 'null');
+            if (g && typeof g === 'object') {
+                for (const k of Object.keys(base) as (keyof SilenceConfig)[]) {
+                    if (typeof g[k] === 'number' && Number.isFinite(g[k])) base[k] = g[k];
+                }
+            }
+        } catch { /* ignorar */ }
+        return base;
     });
+    const silenceConfigRef = useRef(silenceConfig);
+    useEffect(() => {
+        silenceConfigRef.current = silenceConfig;
+        try { localStorage.setItem('aguia.silence.v1', JSON.stringify(silenceConfig)); } catch { /* ignorar */ }
+        const ws = wsRef.current;
+        if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(silenceMessage(silenceConfig)));
+    }, [silenceConfig]);
     const [ignoreWindowsSounds, setIgnoreWindowsSoundsState] = useState<boolean>(false);
     const [pycawAvailable, setPycawAvailable] = useState<boolean>(false);
     // ─── Fonte de áudio ─────────────────────────────────────
@@ -204,6 +227,7 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                 socket.send(JSON.stringify({ action: 'get_folders' }));
                 socket.send(JSON.stringify({ action: 'get_status' }));
                 socket.send(JSON.stringify({ action: 'get_root_directory' }));
+                socket.send(JSON.stringify(silenceMessage(silenceConfigRef.current)));
 
                 sendTelemetryEvent('app_started', { connection: 'websocket', url: WS_URL });
             };

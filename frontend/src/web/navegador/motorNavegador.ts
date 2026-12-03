@@ -13,10 +13,6 @@ const BASE_WS = 'ws://127.0.0.1:8000';
 const EXT_AUDIO = /\.(mp3|wav|opus|ogg|webm)$/i;
 const VERSAO = 'web';
 
-// Valores do motor (backend/config.py): limiar -50 dB, 2 s de silêncio, faixa mínima 5 s.
-const LIMIAR_DB = -50;
-const SILENCIO_MIN = 2.0;
-const FAIXA_MIN = 5.0;
 const TAXA = 44100;
 const DIAS_TESTE = 30;
 const EQ_FREQ = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -132,6 +128,10 @@ export class MotorNavegador {
     volumeMic = 1.0;
     volumeEntrada = 0.8;
     mp3Kbps = 192;
+    // Corte por silêncio: vem do painel "Configurações de silêncio" (set_silence_config).
+    limiarDb = -42;
+    silencioMin = 1.8;
+    faixaMin = 5.0;
     formatoSaida: 'mp3' | 'opus' | 'both' = 'mp3';
     opusKbps = 96;
     private opusOk: Promise<boolean> = suportaOpus();
@@ -609,6 +609,16 @@ export class MotorNavegador {
                 if ([64, 96, 128, 192].includes(b)) this.opusKbps = b;
                 return;
             }
+            case 'set_silence_config': {
+                const n = (v: unknown, min: number, max: number, def: number) => {
+                    const x = Number(v);
+                    return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : def;
+                };
+                this.limiarDb = n(d.threshold_db, -80, -10, this.limiarDb);
+                this.silencioMin = n(d.min_silence, 0.3, 10, this.silencioMin);
+                this.faixaMin = n(d.min_track, 1, 60, this.faixaMin);
+                return;
+            }
             case 'set_auto_stop_silence':
             case 'set_ignore_windows_sounds':
                 if (!this.temPro) { precisaPro('Funcionalidade Pro.'); return; }
@@ -878,7 +888,7 @@ export class MotorNavegador {
         if (g.pausadoEm) return;
 
         const segs = l.length / TAXA;
-        const silencio = db < LIMIAR_DB;
+        const silencio = db < this.limiarDb;
         if (this.autoSplit) {
             if (!g.faixa) {
                 if (!silencio) {
@@ -892,7 +902,7 @@ export class MotorNavegador {
             }
             g.silencio = silencio ? g.silencio + segs : 0;
             this.escreverBloco(l, r);
-            if (g.silencio >= SILENCIO_MIN) this.fecharFaixa(FAIXA_MIN);
+            if (g.silencio >= this.silencioMin) this.fecharFaixa(this.faixaMin);
         } else {
             if (!g.faixa) this.abrirFaixa();
             this.escreverBloco(l, r);
