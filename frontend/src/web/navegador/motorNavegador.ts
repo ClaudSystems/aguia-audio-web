@@ -124,6 +124,10 @@ export class MotorNavegador {
 
     pasta: FileSystemDirectoryHandle | null = null;
     permissao = false;
+    /** true depois de ler a pasta guardada (evita mostrar o assistente a quem já tem pasta). */
+    pastaLida = false;
+    /** O utilizador clicou "Gravar" sem pasta ou sem permissão: a barra abre o assistente da pasta. */
+    pedidoPasta = 0;
     pastaAtiva = 'main';
     autoSplit = true;
     fonte: Fonte = 'system';
@@ -191,13 +195,14 @@ export class MotorNavegador {
         if (!suportaPastas()) return;
         this.pasta = await pastaGuardada();
         this.permissao = this.pasta ? await temPermissao(this.pasta) : false;
+        this.pastaLida = true;
         this.mudou();
         if (this.permissao) await this.atualizarListas();
     }
 
     /** Precisa de um clique do utilizador. */
-    async escolherPasta(): Promise<void> {
-        this.pasta = await escolherPasta();
+    async escolherPasta(sugerida = false): Promise<void> {
+        this.pasta = await escolherPasta(sugerida);
         this.permissao = await temPermissao(this.pasta, true);
         this.pastaAtiva = 'main';
         this.guardarEstado();
@@ -752,8 +757,13 @@ export class MotorNavegador {
             this.emitir('stopped', []);
         };
         if (!suportaPastas()) return falhar('Este browser não deixa gravar numa pasta. Use o Chrome ou o Edge no computador, ou instale o motor.');
-        if (!this.pasta) return falhar('Escolha primeiro a pasta onde guardar as gravações (botão "Escolher pasta" na barra de cima).');
-        if (!this.permissao) return falhar('Autorize a pasta de gravações (botão "Autorizar pasta" na barra de cima) e tente de novo.');
+        if (!this.pasta || !this.permissao) {
+            // Sem mensagem de erro: a barra abre o assistente que explica e sugere a pasta.
+            this.pedidoPasta++;
+            this.mudou();
+            this.emitir('stopped', []);
+            return;
+        }
 
         const md = navigator.mediaDevices;
         const pedirSistema = () =>

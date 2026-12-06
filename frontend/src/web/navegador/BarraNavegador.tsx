@@ -1,4 +1,5 @@
-import React, { useEffect, useReducer, useState } from 'react';
+import React, { useEffect, useReducer, useRef, useState } from 'react';
+import { AssistentePasta } from './AssistentePasta';
 import type { MotorNavegador } from './motorNavegador';
 import { suportaPastas } from './pasta';
 
@@ -18,6 +19,23 @@ export const BarraNavegador: React.FC<{
 
     const escolher = () => motor.escolherPasta().catch(() => undefined);
     const autorizar = () => motor.autorizarPasta().catch(() => undefined);
+
+    // Assistente da pasta: abre sozinho na primeira utilização (ainda sem pasta)
+    // e sempre que se clica "Gravar" sem pasta ou sem permissão.
+    const [assistente, setAssistente] = useState(false);
+    const jaMostrado = useRef(false);
+    const ultimoPedido = useRef(motor.pedidoPasta);
+    useEffect(() => {
+        if (!suportaPastas()) return;
+        if (motor.pastaLida && !motor.pasta && !jaMostrado.current) {
+            jaMostrado.current = true;
+            setAssistente(true);
+        }
+        if (motor.pedidoPasta !== ultimoPedido.current) {
+            ultimoPedido.current = motor.pedidoPasta;
+            setAssistente(true);
+        }
+    });
 
     async function converter() {
         setAConverter(true);
@@ -43,7 +61,7 @@ export const BarraNavegador: React.FC<{
             ) : !motor.pasta ? (
                 <span className="flex items-center gap-2">
                     <span className="text-amber-300">Escolha a pasta onde guardar as gravações.</span>
-                    <button type="button" onClick={escolher} className={`${botao} bg-emerald-600 hover:bg-emerald-500 text-white`}>
+                    <button type="button" onClick={() => setAssistente(true)} className={`${botao} bg-emerald-600 hover:bg-emerald-500 text-white`}>
                         Escolher pasta
                     </button>
                 </span>
@@ -90,6 +108,7 @@ export const BarraNavegador: React.FC<{
                     Terminar sessão
                 </button>
             </span>
+            {assistente && <AssistentePasta motor={motor} fechar={() => setAssistente(false)} />}
         </div>
     );
 };
