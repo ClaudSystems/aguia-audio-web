@@ -1,6 +1,6 @@
 /**
  * Portão do site: antes da consola de gravação (o mesmo App do desktop),
- *   1. pede login (conta no servidor aar.kwanga.cc);
+ *   1. pede login (conta no servidor recorder.kwanga.cc);
  *   2. confirma que o motor de gravação está a correr neste PC (127.0.0.1:8000);
  *      se não estiver, mostra como o instalar e volta a verificar sozinho.
  */

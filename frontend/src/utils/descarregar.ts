@@ -6,7 +6,7 @@ const API_URL = 'http://127.0.0.1:8000';
  * Guarda uma faixa na pasta de Transferências do utilizador.
  * Modo browser: usa o URL local da faixa. Motor: pede o ficheiro ao motor e
  * guarda-o como blob (o atributo download é ignorado entre origens diferentes,
- * por isso o site em aar.kwanga.cc não pode apontar direto para 127.0.0.1).
+ * por isso o site em recorder.kwanga.cc não pode apontar direto para 127.0.0.1).
  */
 export async function descarregarFaixa(track: Track): Promise<void> {
     const local = track.blobUrl

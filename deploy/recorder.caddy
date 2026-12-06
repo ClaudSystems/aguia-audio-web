@@ -1,6 +1,7 @@
-# aar  ->  https://aar.kwanga.cc  (Águia Audio Recorder, servidor web)
-# Copiar para /srv/aki/caddy/sites/aar.caddy na VPS.
-aar.kwanga.cc {
+# recorder  ->  https://recorder.kwanga.cc  (Águia Audio Recorder, servidor web)
+# Copiar para /srv/aki/caddy/sites/recorder.caddy na VPS (substitui o antigo aar.caddy).
+# Os contentores e a base continuam com o nome interno "aar" (aar-backend, aar-frontend).
+recorder.kwanga.cc {
 	encode zstd gzip
 
 	header {

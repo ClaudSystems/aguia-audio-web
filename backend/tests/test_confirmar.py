@@ -23,7 +23,7 @@ def test_registo_envia_confirmacao_e_link_confirma_e_entra(monkeypatch):
     email = _email()
     assert _registar(c, email).status_code == 201
     assert len(enviados) == 1 and enviados[0][0] == email
-    assert enviados[0][1].startswith("https://aar.kwanga.cc/confirmar?token=")
+    assert enviados[0][1].startswith("https://recorder.kwanga.cc/confirmar?token=")
 
     outro = TestClient(app)  # o link funciona noutro browser (telemóvel) e entra lá
     r = outro.post("/api/auth/confirmar", json={"token": _token(enviados[0][1])}, headers=ORIGEM)
