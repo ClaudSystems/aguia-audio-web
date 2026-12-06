@@ -51,8 +51,20 @@ export async function pastaGuardada(): Promise<FileSystemDirectoryHandle | null>
     }
 }
 
-export async function escolherPasta(): Promise<FileSystemDirectoryHandle> {
-    const handle = await window.showDirectoryPicker!({ id: 'aguia-gravacoes', mode: 'readwrite', startIn: 'music' });
+/** Nome da pasta que a app sugere e cria sozinha (dentro de Música, ou da pasta escolhida). */
+export const PASTA_SUGERIDA = 'Águia Gravações';
+
+/**
+ * Abre o seletor de pastas do browser já na pasta Música.
+ * Com sugerida=true, cria (ou reutiliza) "Águia Gravações" dentro da pasta escolhida,
+ * para o utilizador só ter de clicar "Selecionar pasta".
+ */
+export async function escolherPasta(sugerida = false): Promise<FileSystemDirectoryHandle> {
+    const escolhida = await window.showDirectoryPicker!({ id: 'aguia-gravacoes', mode: 'readwrite', startIn: 'music' });
+    let handle = escolhida;
+    if (sugerida && escolhida.name !== PASTA_SUGERIDA) {
+        handle = await escolhida.getDirectoryHandle(PASTA_SUGERIDA, { create: true });
+    }
     await guardar(handle);
     return handle;
 }
