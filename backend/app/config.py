@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = "Águia Audio Recorder <nao-responder@kwanga.cc>"
 
+    # Entrar com Google: Client ID OAuth (tipo "Aplicação Web") da Google Cloud Console.
+    # Vazio = botão escondido e /api/auth/google desligado.
+    google_client_id: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.aguia_env == "production"

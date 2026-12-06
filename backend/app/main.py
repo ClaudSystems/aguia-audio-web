@@ -4,7 +4,8 @@ Rotas:
   GET  /api/health   estado do serviço e da base de dados
   POST /api/auth/registar | entrar | sair, GET /api/auth/eu   contas e sessões
   POST /api/auth/recuperar | nova-senha   recuperação de conta por e-mail
-  POST /api/auth/confirmar | reenviar-confirmacao   confirmação do e-mail
+  POST /api/auth/confirmar | reenviar-confirmacao   confirmação do e-mail (obrigatória)
+  GET  /api/auth/config, POST /api/auth/google   entrar com Google
   GET  /api/teste, POST /api/teste/iniciar   teste Pro de 30 dias (um por conta)
   WS   /agent/ws     gateway dos agentes locais (por agora só hello/ping)
 

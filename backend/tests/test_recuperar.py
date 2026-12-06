@@ -7,7 +7,8 @@ from app import auth
 from app.db import _session_factory
 from app.main import app
 from app.models import Recuperacao
-from tests.test_auth import ORIGEM, _email, _registar
+from tests.test_auth import ORIGEM, _email
+from tests.test_auth import _registar_confirmado as _registar
 
 
 def _capturar(monkeypatch):
