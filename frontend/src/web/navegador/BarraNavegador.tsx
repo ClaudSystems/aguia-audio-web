@@ -1,6 +1,7 @@
 import React, { useEffect, useReducer, useState } from 'react';
 import type { MotorNavegador } from './motorNavegador';
 import { suportaPastas } from './pasta';
+import { AssistentePasta } from './AssistentePasta';
 
 // Barra fina por cima da consola no modo "sem instalar": pasta de gravação,
 // conversão das gravações .webm antigas, instalar o motor e a conta.
@@ -33,6 +34,8 @@ export const BarraNavegador: React.FC<{
 
     const botao = 'px-2.5 py-1 rounded-md font-semibold cursor-pointer disabled:opacity-50';
     return (
+        <>
+        <AssistentePasta motor={motor} />
         <div className="bg-slate-950 border-b border-slate-800/60 text-xs text-slate-400 px-4 py-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="rounded-full bg-emerald-600/15 border border-emerald-600/40 text-emerald-300 px-2 py-0.5 font-semibold">
                 Sem instalar (browser)
@@ -43,7 +46,7 @@ export const BarraNavegador: React.FC<{
             ) : !motor.pasta ? (
                 <span className="flex items-center gap-2">
                     <span className="text-amber-300">Escolha a pasta onde guardar as gravações.</span>
-                    <button type="button" onClick={escolher} className={`${botao} bg-emerald-600 hover:bg-emerald-500 text-white`}>
+                    <button type="button" onClick={() => motor.abrirAssistentePasta()} className={`${botao} bg-emerald-600 hover:bg-emerald-500 text-white`}>
                         Escolher pasta
                     </button>
                 </span>
@@ -91,5 +94,6 @@ export const BarraNavegador: React.FC<{
                 </button>
             </span>
         </div>
+        </>
     );
 };

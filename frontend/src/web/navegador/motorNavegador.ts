@@ -124,6 +124,8 @@ export class MotorNavegador {
 
     pasta: FileSystemDirectoryHandle | null = null;
     permissao = false;
+    /** Mostra o assistente "Onde guardar as gravações?" (primeira vez, ou ao gravar sem pasta/permissão). */
+    assistentePasta = false;
     pastaAtiva = 'main';
     autoSplit = true;
     fonte: Fonte = 'system';
@@ -191,15 +193,27 @@ export class MotorNavegador {
         if (!suportaPastas()) return;
         this.pasta = await pastaGuardada();
         this.permissao = this.pasta ? await temPermissao(this.pasta) : false;
+        // Primeira vez neste browser: sugerir logo onde guardar, em vez de esperar pelo erro ao gravar.
+        if (!this.pasta) this.assistentePasta = true;
         this.mudou();
         if (this.permissao) await this.atualizarListas();
     }
 
-    /** Precisa de um clique do utilizador. */
-    async escolherPasta(): Promise<void> {
-        this.pasta = await escolherPasta();
+    abrirAssistentePasta() {
+        this.assistentePasta = true;
+        this.mudou();
+    }
+    fecharAssistentePasta() {
+        this.assistentePasta = false;
+        this.mudou();
+    }
+
+    /** Precisa de um clique do utilizador. Com `sugerida`, guarda em "Águia Gravações" dentro da pasta escolhida. */
+    async escolherPasta(sugerida = false): Promise<void> {
+        this.pasta = await escolherPasta(sugerida);
         this.permissao = await temPermissao(this.pasta, true);
         this.pastaAtiva = 'main';
+        if (this.permissao) this.assistentePasta = false;
         this.guardarEstado();
         this.mudou();
         this.emitir('directory_set', { success: true, directory: this.pasta.name });
@@ -211,6 +225,7 @@ export class MotorNavegador {
     async autorizarPasta(): Promise<void> {
         if (!this.pasta) return this.escolherPasta();
         this.permissao = await temPermissao(this.pasta, true);
+        if (this.permissao) this.assistentePasta = false;
         this.mudou();
         if (this.permissao) await this.atualizarListas();
     }
@@ -752,8 +767,12 @@ export class MotorNavegador {
             this.emitir('stopped', []);
         };
         if (!suportaPastas()) return falhar('Este browser não deixa gravar numa pasta. Use o Chrome ou o Edge no computador, ou instale o motor.');
-        if (!this.pasta) return falhar('Escolha primeiro a pasta onde guardar as gravações (botão "Escolher pasta" na barra de cima).');
-        if (!this.permissao) return falhar('Autorize a pasta de gravações (botão "Autorizar pasta" na barra de cima) e tente de novo.');
+        if (!this.pasta || !this.permissao) {
+            // Em vez de um erro, abre o assistente que sugere a pasta e pede a permissão.
+            this.emitir('stopped', []);
+            this.abrirAssistentePasta();
+            return;
+        }
 
         const md = navigator.mediaDevices;
         const pedirSistema = () =>
