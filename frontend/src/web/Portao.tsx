@@ -140,11 +140,11 @@ const NovaSenha: React.FC<{ token: string; aoEntrar: (c: Conta) => void }> = ({ 
 };
 
 // ─── Confirmação do e-mail ─────────────────────────────────────────────────
-const Confirmar: React.FC<{ token: string; continuar: () => void }> = ({ token, continuar }) => {
-    const [estado, setEstado] = useState<{ ok: boolean; texto: string } | null>(null);
+const Confirmar: React.FC<{ token: string; continuar: (c: Conta | null) => void }> = ({ token, continuar }) => {
+    const [estado, setEstado] = useState<{ ok: boolean; texto: string; conta?: Conta } | null>(null);
     useEffect(() => {
-        api<{ email: string }>('/auth/confirmar', { metodo: 'POST', corpo: { token } })
-            .then((r) => setEstado({ ok: true, texto: `O e-mail ${r.email} está confirmado. Obrigado!` }))
+        api<Conta>('/auth/confirmar', { metodo: 'POST', corpo: { token } })
+            .then((c) => setEstado({ ok: true, texto: `O e-mail ${c.email} está confirmado. A sua conta está ativa.`, conta: c }))
             .catch((e: Error) => setEstado({ ok: false, texto: e.message }));
     }, [token]);
     return (
@@ -152,29 +152,92 @@ const Confirmar: React.FC<{ token: string; continuar: () => void }> = ({ token, 
             <h2 className="text-lg font-semibold text-slate-100">Confirmar e-mail</h2>
             {!estado && <p className="text-sm">A confirmar…</p>}
             {estado && <p className={`text-sm ${estado.ok ? 'text-emerald-300' : 'text-red-400'}`}>{estado.texto}</p>}
-            {estado && <button type="button" className={botao} onClick={continuar}>Continuar</button>}
+            {estado && (
+                <button type="button" className={botao} onClick={() => continuar(estado.conta ?? null)}>
+                    {estado.ok ? 'Entrar no Águia' : 'Continuar'}
+                </button>
+            )}
         </div>
     );
 };
 
-const AvisoConfirmacao: React.FC<{ conta: Conta }> = ({ conta }) => {
-    const [fechado, setFechado] = useState(false);
-    const [mensagem, setMensagem] = useState('');
-    if (conta.email_verificado || fechado) return null;
-    const reenviar = () =>
-        api<{ mensagem: string }>('/auth/reenviar-confirmacao', { metodo: 'POST' })
-            .then((r) => setMensagem(r.mensagem))
-            .catch((e: Error) => setMensagem(e.message));
+const EMAIL_POR_CONFIRMAR = 'Confirme o seu e-mail antes de entrar';
+
+// Botão "Continuar com Google" (Google Identity Services). Só aparece com o Client ID configurado.
+declare global {
+    interface Window {
+        google?: {
+            accounts: {
+                id: {
+                    initialize: (o: { client_id: string; callback: (r: { credential: string }) => void; ux_mode?: string }) => void;
+                    renderButton: (el: HTMLElement, o: Record<string, unknown>) => void;
+                };
+            };
+        };
+    }
+}
+
+let gisPromessa: Promise<void> | null = null;
+function carregarGoogle(): Promise<void> {
+    gisPromessa ??= new Promise((ok, falha) => {
+        const s = document.createElement('script');
+        s.src = 'https://accounts.google.com/gsi/client';
+        s.async = true;
+        s.onload = () => ok();
+        s.onerror = () => { gisPromessa = null; falha(new Error('Não foi possível carregar o Google.')); };
+        document.head.appendChild(s);
+    });
+    return gisPromessa;
+}
+
+const BotaoGoogle: React.FC<{ aceitoTermos: boolean; registar: boolean; aoEntrar: (c: Conta) => void; aoErro: (m: string) => void }> = ({
+    aceitoTermos, registar, aoEntrar, aoErro,
+}) => {
+    const [clientId, setClientId] = useState('');
+    const caixa = React.useRef<HTMLDivElement>(null);
+    const termos = React.useRef(aceitoTermos);
+    termos.current = aceitoTermos;
+
+    useEffect(() => {
+        api<{ google_client_id: string }>('/auth/config').then((c) => setClientId(c.google_client_id)).catch(() => undefined);
+    }, []);
+
+    useEffect(() => {
+        if (!clientId || !caixa.current) return;
+        let vivo = true;
+        carregarGoogle().then(() => {
+            if (!vivo || !caixa.current || !window.google) return;
+            window.google.accounts.id.initialize({
+                client_id: clientId,
+                callback: ({ credential }) => {
+                    api<Conta>('/auth/google', { metodo: 'POST', corpo: { credencial: credential, aceito_termos: termos.current } })
+                        .then(aoEntrar)
+                        .catch((e: Error) => aoErro(e.message));
+                },
+            });
+            window.google.accounts.id.renderButton(caixa.current, {
+                theme: 'filled_black', size: 'large', width: 320, locale: 'pt',
+                text: registar ? 'signup_with' : 'continue_with',
+            });
+        }).catch(() => { if (vivo) setClientId(''); }); // sem Google (bloqueado/sem rede): só e-mail e senha
+        return () => { vivo = false; };
+    }, [clientId, registar, aoEntrar, aoErro]);
+
+    if (!clientId) return null;
     return (
-        <div className="bg-amber-950/60 border-b border-amber-700/40 text-xs text-amber-200 px-4 py-1.5 flex flex-wrap items-center gap-3">
-            <span>
-                Confirme o seu e-mail ({conta.email}) com o link que lhe enviámos. Assim pode recuperar a conta se
-                esquecer a senha.
-            </span>
-            {mensagem ? <span className="text-amber-100">{mensagem}</span> : (
-                <button type="button" onClick={reenviar} className="underline hover:text-white">Reenviar o link</button>
+        <div className="space-y-2">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+                <span className="h-px flex-1 bg-slate-800" />ou<span className="h-px flex-1 bg-slate-800" />
+            </div>
+            <div ref={caixa} className="flex justify-center min-h-[44px]" />
+            {registar && !aceitoTermos ? (
+                <p className="text-xs text-slate-500 text-center">Para criar conta com o Google, aceite primeiro os Termos acima.</p>
+            ) : !registar && (
+                <p className="text-xs text-slate-500 text-center">
+                    Ao continuar com o Google aceita os <a className="underline" href="/termos">Termos de Uso</a> e a{' '}
+                    <a className="underline" href="/privacidade">Política de Privacidade</a>.
+                </p>
             )}
-            <button type="button" onClick={() => setFechado(true)} className="ml-auto underline hover:text-white">Fechar</button>
         </div>
     );
 };
@@ -187,27 +250,70 @@ const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
     const [termos, setTermos] = useState(false);
     const [erro, setErro] = useState('');
     const [aEnviar, setAEnviar] = useState(false);
+    // Depois do registo, ou ao entrar com o e-mail por confirmar: mostrar "veja o seu e-mail".
+    const [porConfirmar, setPorConfirmar] = useState<{ email: string; novo: boolean } | null>(null);
+    const [reenvio, setReenvio] = useState('');
 
     async function enviar(e: React.FormEvent) {
         e.preventDefault();
         setErro('');
         setAEnviar(true);
         try {
-            const conta = registar
-                ? await api<Conta>('/auth/registar', {
-                      metodo: 'POST',
-                      corpo: { email, senha, aceito_termos: termos },
-                  })
-                : await api<Conta>('/auth/entrar', { metodo: 'POST', corpo: { email, senha } });
-            aoEntrar(conta);
+            if (registar) {
+                const r = await api<{ email: string }>('/auth/registar', {
+                    metodo: 'POST',
+                    corpo: { email, senha, aceito_termos: termos },
+                });
+                setPorConfirmar({ email: r.email, novo: true });
+            } else {
+                aoEntrar(await api<Conta>('/auth/entrar', { metodo: 'POST', corpo: { email, senha } }));
+            }
         } catch (err) {
-            setErro((err as Error).message);
+            const m = (err as Error).message;
+            if (m.startsWith(EMAIL_POR_CONFIRMAR)) setPorConfirmar({ email, novo: false });
+            else setErro(m);
         } finally {
             setAEnviar(false);
         }
     }
 
+    async function reenviar() {
+        if (!porConfirmar) return;
+        try {
+            const r = await api<{ mensagem: string }>('/auth/reenviar-confirmacao', {
+                metodo: 'POST', corpo: { email: porConfirmar.email },
+            });
+            setReenvio(r.mensagem);
+        } catch (err) {
+            setReenvio((err as Error).message);
+        }
+    }
+
     if (esqueci) return <EsqueciSenha emailInicial={email} voltar={() => setEsqueci(false)} />;
+
+    if (porConfirmar) {
+        return (
+            <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+                <h2 className="text-lg font-semibold text-slate-100">Confirme o seu e-mail</h2>
+                <p className="text-sm">
+                    {porConfirmar.novo ? 'A conta foi criada. ' : 'A sua conta ainda não está confirmada. '}
+                    Enviámos um link para <b className="text-slate-100">{porConfirmar.email}</b>. Abra-o para ativar a
+                    conta: entra logo a seguir, sem escrever a senha.
+                </p>
+                <p className="text-xs text-slate-500">O link é válido 7 dias. Se não o encontrar, veja a pasta de spam.</p>
+                {reenvio ? <p className="text-sm text-emerald-300">{reenvio}</p> : (
+                    <button type="button" onClick={reenviar}
+                        className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-900">
+                        Reenviar o link
+                    </button>
+                )}
+                <button type="button" className="text-sm underline text-emerald-400"
+                    onClick={() => { setPorConfirmar(null); setReenvio(''); setRegistar(false); setSenha(''); }}>
+                    Voltar a entrar
+                </button>
+            </div>
+        );
+    }
 
     return (
         <form onSubmit={enviar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
@@ -243,6 +349,7 @@ const Entrada: React.FC<{ aoEntrar: (c: Conta) => void }> = ({ aoEntrar }) => {
             <button type="submit" className={botao} disabled={aEnviar || (registar && !termos)}>
                 {registar ? 'Criar conta' : 'Entrar'}
             </button>
+            <BotaoGoogle aceitoTermos={!registar || termos} registar={registar} aoEntrar={aoEntrar} aoErro={setErro} />
             <p className="text-sm text-slate-400">
                 {registar ? 'Já tem conta? ' : 'Ainda não tem conta? '}
                 <button type="button" className="underline text-emerald-400"
@@ -430,8 +537,9 @@ export default function Portao() {
 
     if (caminho === '/confirmar') {
         const token = new URLSearchParams(window.location.search).get('token') ?? '';
-        const continuar = () => {
+        const continuar = (c: Conta | null) => {
             window.history.replaceState(null, '', '/');
+            if (c) setConta(c);
             setCaminho('/');
         };
         return <Moldura><Confirmar token={token} continuar={continuar} /></Moldura>;
@@ -447,7 +555,6 @@ export default function Portao() {
         const motorNavegador = instalarMotorNavegador();
         return (
             <>
-                <AvisoConfirmacao conta={conta} />
                 <BarraNavegador motor={motorNavegador} email={conta.email} sair={sair} instalarMotor={() => escolherModo('motor')} />
                 <App />
             </>
@@ -468,7 +575,6 @@ export default function Portao() {
 
     return (
         <>
-            <AvisoConfirmacao conta={conta} />
             <BarraConta conta={conta} sair={sair} />
             <App />
         </>

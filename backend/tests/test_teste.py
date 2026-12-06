@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 from app.db import _session_factory
 from app.main import app
 from app.models import Conta
-from tests.test_auth import ORIGEM, _email, _registar
+from tests.test_auth import ORIGEM, _email
+from tests.test_auth import _registar_confirmado as _registar
 
 
 def test_teste_um_por_conta():

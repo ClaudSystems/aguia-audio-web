@@ -1,7 +1,9 @@
 import uuid
+from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 
+from app import auth
 from app.main import app
 
 ORIGEM = {"Origin": "https://aar.kwanga.cc"}
@@ -19,12 +21,40 @@ def _registar(c: TestClient, email: str, senha: str = "senha-forte-1"):
     )
 
 
+def _registar_confirmado(c: TestClient, email: str, senha: str = "senha-forte-1"):
+    """Regista e abre o link de confirmação no mesmo browser (fica com sessão)."""
+    links: list[str] = []
+    original = auth._email_confirmacao
+    auth._email_confirmacao = lambda _para, link: links.append(link)
+    try:
+        r = _registar(c, email, senha)
+    finally:
+        auth._email_confirmacao = original
+    assert r.status_code == 201, r.text
+    token = parse_qs(urlparse(links[0]).query)["token"][0]
+    assert c.post("/api/auth/confirmar", json={"token": token}, headers=ORIGEM).status_code == 200
+    return r
+
+
+def test_registo_nao_abre_sessao_nem_deixa_entrar_sem_confirmar():
+    c = TestClient(app)
+    email = _email()
+    r = _registar(c, email)
+    assert r.status_code == 201
+    assert r.json() == {"email": email, "confirmacao_enviada": True}
+    assert "set-cookie" not in r.headers
+    assert c.get("/api/auth/eu").status_code == 401
+    r = c.post("/api/auth/entrar", json={"email": email, "senha": "senha-forte-1"}, headers=ORIGEM)
+    assert r.status_code == 403 and r.json()["detail"] == auth.EMAIL_POR_CONFIRMAR
+    # senha errada numa conta por confirmar: o erro de sempre (não revela que a conta existe)
+    r = c.post("/api/auth/entrar", json={"email": email, "senha": "errada-123"}, headers=ORIGEM)
+    assert r.status_code == 401
+
+
 def test_registar_entrar_eu_sair():
     c = TestClient(app)
     email = _email()
-    r = _registar(c, email.upper())
-    assert r.status_code == 201, r.text
-    assert r.json()["email"] == email
+    _registar_confirmado(c, email.upper())
     assert c.get("/api/auth/eu").json()["email"] == email
 
     assert c.post("/api/auth/sair", headers=ORIGEM).status_code == 204
@@ -37,7 +67,9 @@ def test_registar_entrar_eu_sair():
 
 def test_cookie_httponly():
     c = TestClient(app)
-    r = _registar(c, _email())
+    email = _email()
+    _registar_confirmado(c, email)
+    r = c.post("/api/auth/entrar", json={"email": email, "senha": "senha-forte-1"}, headers=ORIGEM)
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=lax" in cookie
 
