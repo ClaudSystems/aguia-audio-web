@@ -49,7 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
                             <Crown className="w-4 h-4 text-amber-400 shrink-0" />
                             <span>
                                 Ative o <strong>Pro</strong> para remover a publicidade —{' '}
-                                <strong>{getCurrentPrice(language)}</strong> vitalício
+                                <strong>{getCurrentPrice(language)}</strong>/mês
                             </span>
                         </button>
                         <button

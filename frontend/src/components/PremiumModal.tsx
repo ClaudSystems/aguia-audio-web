@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Crown, Check, X, Key, AlertCircle, Loader, Smartphone, Wallet, Gift, WifiOff, LogOut } from 'lucide-react';
-import { getCurrentPrice, getStrikethroughPrice, isPromoActive, PROMO_CODE } from '../config/pricing';
+import { getCurrentPrice } from '../config/pricing';
 import type { LicenseInfo } from '../hooks/usePremium';
 
-const LEGACY_CHECKOUT = 'https://mocambique.lemonsqueezy.com/checkout/buy/e726a6ee-af17-485a-bfc2-580eff9c3068?checkout[discount_code]=AGUIA3MESES';
+const LEGACY_CHECKOUT = 'https://mocambique.lemonsqueezy.com/checkout/buy/e726a6ee-af17-485a-bfc2-580eff9c3068';
 
 function formatDate(ts: number | null | undefined, language: string): string {
     if (!ts) return '';
@@ -85,7 +85,6 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     const [licenseKey, setLicenseKey] = useState('');
     const [isActivating, setIsActivating] = useState(false);
     const [message, setMessage] = useState<{ type: 'success' | 'error' | null; text: string }>({ type: null, text: '' });
-    const [copied, setCopied] = useState(false);
     const [isDeactivating, setIsDeactivating] = useState(false);
     // Loja do App Manager quando a app já está ligada a ele; senão, o checkout antigo.
     const storeUrl = license?.store_url ?? null;
@@ -102,15 +101,6 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
             : { type: 'error', text: r });
     };
 
-    const handleCopyCode = async () => {
-        try {
-            await navigator.clipboard.writeText(PROMO_CODE);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-        } catch (err) {
-            console.error('Erro ao copiar:', err);
-        }
-    };
 
     if (!show) return null;
 
@@ -212,11 +202,6 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     {/* Price block */}
                     <div className="text-center py-4">
                         <div className="flex items-center gap-3 justify-center flex-wrap">
-                            {isPromoActive() && getStrikethroughPrice(language) && (
-                                <span className="text-lg text-slate-500 line-through">
-                                    {getStrikethroughPrice(language)}
-                                </span>
-                            )}
                             <span className="text-3xl font-black text-white">
                                 {getCurrentPrice(language)}
                             </span>
@@ -224,24 +209,6 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                                 / {oneTimePaymentLabel}
                             </span>
                         </div>
-
-                        {isPromoActive() && (
-                            <div className="mt-3 flex items-center justify-center gap-2 bg-emerald-950/30 border border-emerald-500/30 rounded-lg px-3 py-2">
-                                <span className="text-xs text-emerald-300">
-                                    Promo 30% · código:
-                                </span>
-                                <code className="text-xs font-mono font-bold text-emerald-200 bg-emerald-900/40 px-2 py-0.5 rounded">
-                                    {PROMO_CODE}
-                                </code>
-                                <button
-                                    onClick={handleCopyCode}
-                                    className="text-xs font-semibold text-emerald-300 hover:text-emerald-100 transition-colors cursor-pointer px-2 py-0.5 rounded bg-emerald-800/40 hover:bg-emerald-700/60"
-                                    title="Copiar código"
-                                >
-                                    {copied ? '✓ Copiado' : 'Copiar'}
-                                </button>
-                            </div>
-                        )}
                     </div>
 
                     <button
