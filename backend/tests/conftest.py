@@ -4,7 +4,7 @@ from pathlib import Path
 
 _DB = Path(tempfile.mkdtemp()) / "teste.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{_DB}"
-os.environ["AGUIA_PUBLIC_ORIGIN"] = "https://aar.kwanga.cc"
+os.environ["AGUIA_PUBLIC_ORIGIN"] = "https://recorder.kwanga.cc"
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402

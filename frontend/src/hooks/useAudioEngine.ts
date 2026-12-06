@@ -20,7 +20,7 @@ import * as fx from '../services/playbackFx';
 const WS_URL = 'ws://127.0.0.1:8000/ws';
 const API_URL = 'http://127.0.0.1:8000';
 
-// Modo browser (sem motor, site aar.kwanga.cc): as faixas vêm da pasta escolhida no browser.
+// Modo browser (sem motor, site recorder.kwanga.cc): as faixas vêm da pasta escolhida no browser.
 const silenceMessage = (c: SilenceConfig) => ({
     action: 'set_silence_config',
     threshold_db: c.thresholdDb,

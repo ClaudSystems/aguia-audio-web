@@ -32,7 +32,7 @@ def test_recuperar_e_nova_senha(monkeypatch):
     assert r.status_code == 202
     assert len(enviados) == 1 and enviados[0][0] == email
     link = enviados[0][1]
-    assert link.startswith("https://aar.kwanga.cc/recuperar?token=")
+    assert link.startswith("https://recorder.kwanga.cc/recuperar?token=")
 
     r = c.post("/api/auth/nova-senha", json={"token": _token(link), "senha": "outra-senha-2"}, headers=ORIGEM)
     assert r.status_code == 200, r.text

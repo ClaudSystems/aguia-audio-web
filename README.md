@@ -1,19 +1,19 @@
 # aguia-audio-web
 
-Site do **Águia Audio Recorder**. O browser abre https://aar.kwanga.cc, entra
+Site do **Águia Audio Recorder**. O browser abre https://recorder.kwanga.cc, entra
 com a conta e usa a **mesma interface do desktop**, que fala diretamente com o
 **motor de gravação** instalado no PC (`http://127.0.0.1:8000`, repositório
 `aguia-audio-recorder`). Se o motor não estiver instalado, o site mostra como o
 instalar e continua sozinho quando ele arrancar. O áudio nunca sai do PC.
 Especificação completa: documento "Guia de deploy da Águia na VPS".
 
-Em produção: **https://aar.kwanga.cc** (VPS kwanga.cc, app `aar`).
+Em produção: **https://recorder.kwanga.cc** (VPS kwanga.cc; nome interno da app `aar`: pasta /srv/aki/apps/aar, base aar, contentores aar-*). Até 2026-12-06 o endereço era aar.kwanga.cc, nunca divulgado e sem reencaminhamento.
 
 | Pasta | O que tem |
 |---|---|
 | `backend/` | FastAPI: `/api/...` e o gateway WebSocket dos agentes em `/agent/ws`; migrações Alembic |
 | `frontend/` | Interface do aguia-audio-recorder (React + Vite + Tailwind) com o portão do site em `src/web/` (login e verificação do motor) |
-| `deploy/aar.caddy` | Site do Caddy para `aar.kwanga.cc` |
+| `deploy/recorder.caddy` | Site do Caddy para `recorder.kwanga.cc` |
 
 ## Estado (v0.2.0)
 
@@ -25,7 +25,7 @@ Em produção: **https://aar.kwanga.cc** (VPS kwanga.cc, app `aar`).
 - Site: entrar ou criar conta, procurar o motor em 127.0.0.1:8000 (ecrã de
   instalação se faltar) e depois a consola de gravação do desktop; rascunhos de
   `/privacidade` e `/termos`.
-- O motor só aceita pedidos de https://aar.kwanga.cc a partir da versão com
+- O motor só aceita pedidos de https://recorder.kwanga.cc a partir da versão com
   `backend/web_access.py` (PR no aguia-audio-recorder); as versões antigas
   aceitam qualquer origem.
 - `WS /agent/ws`: responde `hello` e `ping`/`pong`. A autenticação dos
@@ -53,7 +53,7 @@ código é clonado para `apps/aar/src`; o `docker-compose.yml` da app usa
 ```bash
 cd /srv/aki/apps/aar/src && git fetch --tags && git checkout vX.Y.Z
 cd .. && docker compose up -d --build
-curl -fsS https://aar.kwanga.cc/api/health
+curl -fsS https://recorder.kwanga.cc/api/health
 ```
 
 Um só worker do Uvicorn de propósito: cada agente fica ligado a um processo.

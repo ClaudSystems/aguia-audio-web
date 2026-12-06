@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app import auth
 from app.main import app
 
-ORIGEM = {"Origin": "https://aar.kwanga.cc"}
+ORIGEM = {"Origin": "https://recorder.kwanga.cc"}
 
 
 def _email() -> str:
