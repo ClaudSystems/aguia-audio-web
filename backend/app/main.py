@@ -20,10 +20,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.assinatura import router as assinatura_router
 from app.auth import router as auth_router
-from app.teste import router as teste_router
 from app.config import get_settings
 from app.db import db_ok
+from app.teste import router as teste_router
 
 settings = get_settings()
 
@@ -46,6 +47,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(teste_router)
+app.include_router(assinatura_router)
 
 
 @app.get("/api/health")

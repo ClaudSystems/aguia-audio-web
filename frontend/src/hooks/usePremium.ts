@@ -18,6 +18,9 @@ export interface LicenseInfo {
     last_error_message: string | null;
     store_url: string;
     redeem_url: string;
+    /** Versão online: planos de assinatura (mensal/anual) e link para pagar mais um período. */
+    plans?: { id: string; nome: string; periodo: string; mzn: number; usd: number }[];
+    renew_url?: string | null;
 }
 
 export function usePremium() {

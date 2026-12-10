@@ -29,6 +29,18 @@ interface EstadoTeste {
     started_now?: boolean;
 }
 type Msg = { type: string; data?: unknown };
+interface EstadoAssinatura {
+    ligada: boolean;
+    ativa: boolean;
+    loja_url: string;
+    planos: { id: string; nome: string; periodo: string; mzn: number; usd: number }[];
+    plano?: string | null;
+    expira_em?: number | null;
+    chave_fim?: string;
+    renovar_url?: string | null;
+    erro?: string | null;
+    mensagem?: string | null;
+}
 
 interface Gravacao {
     ctx: AudioContext;
@@ -164,6 +176,7 @@ export class MotorNavegador {
         this.lerFormato(def);
         void this.carregarPasta();
         void this.teste();
+        void this.assinatura();
     }
 
     /** Formato e qualidade escolhidos nas definições (Concluído grava-os em /api/settings). */
@@ -230,8 +243,28 @@ export class MotorNavegador {
         }
         return this.estadoTeste;
     }
+    // ─── Assinatura da versão online (mensal/anual, App Manager), na conta ───
+    private estadoAssinatura: EstadoAssinatura | null = null;
+    private async assinatura(): Promise<EstadoAssinatura | null> {
+        try {
+            this.estadoAssinatura = await api<EstadoAssinatura>('/assinatura');
+        } catch {
+            /* sem rede ou sem sessão: fica o último estado conhecido */
+        }
+        return this.estadoAssinatura;
+    }
+    /** Mesmo formato que license em /api/premium/status do motor (LicenseInfo). */
+    private licenca(a: EstadoAssinatura | null) {
+        if (!a || !a.ligada) return null;
+        return {
+            active: a.ativa, pro: a.ativa, reason: a.erro ?? null, policy: a.plano ?? null, trial: false, entitlements: a.ativa ? ['pro'] : [],
+            license_expires_at: a.expira_em ?? null, certificate_expires_at: null, key_hint: a.chave_fim ?? null, needs_internet: false,
+            last_error: a.erro ?? null, last_error_message: a.mensagem ?? null, store_url: a.loja_url, redeem_url: '',
+            plans: a.planos, renew_url: a.renovar_url ?? null,
+        };
+    }
     private get temPro() {
-        return this.estadoTeste.active;
+        return this.estadoTeste.active || !!this.estadoAssinatura?.ativa;
     }
 
     // ─── EQ de 10 bandas na entrada (como o motor) ───────────────────────────
@@ -695,14 +728,30 @@ export class MotorNavegador {
                 if (!t.started_now) return json({ started: false, trial_start: t.trial_start, reason: 'já iniciado' });
                 return json({ started: true, trial_start: t.trial_start, days: t.trial_duration_days });
             }
-            case '/api/premium/status':
-                return json({ is_premium: false, license: null });
-            case '/api/pro/status':
-                return json({ is_premium: false, has_pro_access: this.temPro, trial: await this.teste() });
+            case '/api/premium/status': {
+                const a = await this.assinatura();
+                return json({ is_premium: !!a?.ativa, license: this.licenca(a) });
+            }
+            case '/api/pro/status': {
+                const a = await this.assinatura();
+                return json({ is_premium: !!a?.ativa, has_pro_access: this.temPro, trial: await this.teste() });
+            }
             case '/api/premium/activate':
-                return json({ success: false, error: 'Para ativar uma licença Pro, instale o motor.' });
+                try {
+                    this.estadoAssinatura = await api<EstadoAssinatura>('/assinatura/ativar', {
+                        metodo: 'POST', corpo: { chave: String(corpo.license_key ?? '') },
+                    });
+                    return json({ success: this.estadoAssinatura.ativa });
+                } catch (e) {
+                    return json({ success: false, code: 'ERRO', error: (e as Error).message });
+                }
             case '/api/premium/deactivate':
-                return json({ success: true });
+                try {
+                    this.estadoAssinatura = await api<EstadoAssinatura>('/assinatura/desativar', { metodo: 'POST' });
+                    return json({ success: true });
+                } catch (e) {
+                    return json({ success: false, error: (e as Error).message });
+                }
             case '/api/shutdown':
                 if (this.g) {
                     if (corpo.action === 'discard') await this.parar(true);

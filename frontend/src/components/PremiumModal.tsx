@@ -90,6 +90,10 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     // Loja do App Manager quando a app já está ligada a ele; senão, o checkout antigo.
     const storeUrl = license?.store_url ?? null;
     const hasPaidLicense = !!license && license.active && license.pro && !license.trial;
+    // Versão online: assinatura mensal ou anual em vez da licença vitalícia.
+    const plans = license?.plans ?? null;
+    const precoPlano = (p: { mzn: number; usd: number }) =>
+        language === 'pt' ? `${p.mzn} MT` : `$${p.usd.toFixed(2)}`;
 
     const handleDeactivate = async () => {
         if (!onDeactivate) return;
@@ -156,7 +160,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         </div>
                         <div>
                             <h2 className="text-lg font-bold text-amber-300">{title}</h2>
-                            <p className="text-xs text-amber-400/70">{lifetimeLabel}</p>
+                            <p className="text-xs text-amber-400/70">{plans ? 'Assinatura mensal ou anual' : lifetimeLabel}</p>
                         </div>
                     </div>
                 </div>
@@ -180,12 +184,18 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         <div className="space-y-3">
                             <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-xl p-4 space-y-1 text-sm text-emerald-200">
                                 <div className="flex items-center gap-2 font-bold text-emerald-300">
-                                    <Check className="w-4 h-4" /> Licença ativa neste computador
+                                    <Check className="w-4 h-4" /> {plans ? 'Assinatura ativa nesta conta' : 'Licença ativa neste computador'}
                                 </div>
                                 {license!.policy && <div>Plano: <span className="font-mono">{license!.policy}</span></div>}
                                 <div>
                                     Válida até: {license!.license_expires_at ? formatDate(license!.license_expires_at, language) : 'sem fim (vitalícia)'}
                                 </div>
+                                {license!.renew_url && (
+                                    <button onClick={() => window.open(license!.renew_url!, '_blank')}
+                                        className="mt-1 underline text-emerald-300 hover:text-emerald-100 cursor-pointer">
+                                        Pagar mais um período
+                                    </button>
+                                )}
                                 {license!.key_hint && <div>Chave: <span className="font-mono">AGUIA-…{license!.key_hint}</span></div>}
                             </div>
                             {onDeactivate && (
@@ -195,7 +205,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                                     className="w-full py-2 px-4 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition-all text-sm font-semibold cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                                 >
                                     {isDeactivating ? <Loader className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
-                                    Desativar neste computador
+                                    {plans ? 'Tirar a chave desta conta' : 'Desativar neste computador'}
                                 </button>
                             )}
                         </div>
@@ -209,6 +219,34 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         ))}
                     </div>
 
+                    {plans ? (
+                        <>
+                            {!license?.active && license?.renew_url && (
+                                <button
+                                    onClick={() => window.open(license.renew_url!, '_blank')}
+                                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold text-sm cursor-pointer"
+                                >
+                                    Renovar a minha assinatura
+                                </button>
+                            )}
+                            <div className="grid grid-cols-2 gap-3 py-2">
+                                {plans.map((p) => (
+                                    <button
+                                        key={p.id}
+                                        onClick={() => window.open(storeUrl ?? LEGACY_CHECKOUT, '_blank')}
+                                        className="rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 p-3 text-center cursor-pointer transition-all"
+                                    >
+                                        <div className="text-xs font-semibold text-amber-300">{p.nome}</div>
+                                        <div className="text-2xl font-black text-white">{precoPlano(p)}</div>
+                                        <div className="text-xs text-slate-400">por {p.periodo}</div>
+                                    </button>
+                                ))}
+                            </div>
+                            <p className="text-xs text-slate-400 text-center">
+                                Escolha o plano e pague com e-Mola, M-Pesa ou PayPal. Recebe uma chave AGUIA-…: cole-a em baixo para ativar nesta conta.
+                            </p>
+                        </>
+                    ) : (<>
                     {/* Price block */}
                     <div className="text-center py-4">
                         <div className="flex items-center gap-3 justify-center flex-wrap">
@@ -250,6 +288,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     >
                         {buyProLabel} - {getCurrentPrice(language)}
                     </button>
+
+                    </>)}
 
                     {/* Métodos de pagamento móvel (M-Pesa + eMola) — TEMPORARIAMENTE OCULTO */}
                     {false && (showMpesa || showEmola) && (

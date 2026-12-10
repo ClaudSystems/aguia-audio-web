@@ -23,6 +23,24 @@ class Settings(BaseSettings):
     # Vazio = botão escondido e /api/auth/google desligado.
     google_client_id: str = ""
 
+    # Assinatura da versão online (App Manager, appmanager.kwanga.cc).
+    # Chaves públicas Ed25519 do produto, "kid=chave,kid2=chave" (públicas, não são segredo).
+    # Vazio = assinaturas desligadas (o site mostra só o teste de 30 dias).
+    am_api: str = "https://appmanager.kwanga.cc/api/v1"
+    am_produto: str = "aguia-recorder"
+    am_chaves_publicas: str = ""
+    # Página da loja do App Manager onde o cliente escolhe mensal ou anual e paga.
+    am_loja_url: str = "https://appmanager.kwanga.cc/comprar/aguia-recorder"
+
+    @property
+    def chaves_publicas(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for par in self.am_chaves_publicas.split(","):
+            kid, _, chave = par.strip().partition("=")
+            if kid and chave:
+                out[kid.strip()] = chave.strip()
+        return out
+
     @property
     def is_production(self) -> bool:
         return self.aguia_env == "production"
