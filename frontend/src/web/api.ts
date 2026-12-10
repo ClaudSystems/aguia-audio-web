@@ -21,7 +21,7 @@ export async function api<T = unknown>(
     if (!r.ok) {
         const detalhe = Array.isArray(dados.detail)
             ? 'Verifique os campos: a senha precisa de pelo menos 8 caracteres.'
-            : dados.detail;
+            : typeof dados.detail === 'object' && dados.detail ? dados.detail.message : dados.detail;
         throw new Error(detalhe || 'Ocorreu um erro. Tente de novo.');
     }
     return dados as T;

@@ -57,3 +57,23 @@ class Confirmacao(Base):
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expira_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     usada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Assinatura(Base):
+    """Licença do App Manager ligada a uma conta (versão online, mensal ou anual).
+
+    A "máquina" no App Manager é a conta: fingerprint = sha256(produto, "conta", id).
+    O certificado assinado é verificado aqui no servidor, nunca no browser.
+    """
+
+    __tablename__ = "assinaturas"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    conta_id: Mapped[int] = mapped_column(ForeignKey("contas.id", ondelete="CASCADE"), unique=True)
+    # A chave é precisa para voltar a ativar depois de pagar uma renovação.
+    chave: Mapped[str] = mapped_column(String(64))
+    ativacao_id: Mapped[str] = mapped_column(String(64))
+    certificado: Mapped[str] = mapped_column(String(4096))
+    renovar_url: Mapped[str | None] = mapped_column(String(1024))
+    ultimo_erro: Mapped[str | None] = mapped_column(String(64))
+    atualizada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
