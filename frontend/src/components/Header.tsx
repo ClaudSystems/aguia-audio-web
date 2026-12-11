@@ -1,5 +1,5 @@
 import React from 'react';
-import { getCurrentPrice } from '../config/pricing';
+import { STORE_URL } from '../config/pricing';
 import { Settings, Crown, Languages, X, Power } from 'lucide-react';
 import { BackendStatus, Language } from '../types';
 
@@ -43,13 +43,14 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="bg-gradient-to-r from-amber-600/30 via-amber-500/20 to-yellow-600/30 border-b border-amber-500/40 px-4 py-2">
                     <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
                         <button
-                            onClick={onOpenPremium}
+                            onClick={() => window.open(STORE_URL, '_blank')}
                             className="flex items-center gap-2 text-xs font-semibold text-amber-200 hover:text-amber-100 cursor-pointer flex-1 text-left"
+                            title={STORE_URL}
                         >
                             <Crown className="w-4 h-4 text-amber-400 shrink-0" />
                             <span>
-                                Ative o <strong>Pro</strong> para remover a publicidade —{' '}
-                                <strong>{getCurrentPrice(language)}</strong> vitalício
+                                Ative o <strong>Pro</strong> para remover a publicidade — veja os planos em{' '}
+                                <strong className="underline">loja.kwanga.cc</strong>
                             </span>
                         </button>
                         <button

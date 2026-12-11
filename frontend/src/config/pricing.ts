@@ -77,3 +77,8 @@ export function getStrikethroughPrice(lang: string): string | null {
     }
     return formatBasePrice(lang);
 }
+/**
+ * Loja da Kwanga: pagina de compras com os planos (mensal / vitalicio) e precos
+ * de cada app. Os avisos da app nao mostram precos, apenas levam para aqui.
+ */
+export const STORE_URL = 'https://loja.kwanga.cc';
