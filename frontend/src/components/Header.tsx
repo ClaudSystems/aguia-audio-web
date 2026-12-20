@@ -1,5 +1,5 @@
 import React from 'react';
-import { STORE_URL } from '../config/pricing';
+import { buyUrl } from '../config/pricing';
 import { Settings, Crown, Languages, X, Power } from 'lucide-react';
 import { BackendStatus, Language } from '../types';
 
@@ -13,6 +13,8 @@ interface HeaderProps {
     isPremium: boolean;
     onOpenPremium: () => void;
     onShutdown: () => void;
+    /** Pagina de pagamento indicada pelo backend (licenca); vazio = loja da Kwanga */
+    storeUrl?: string | null;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -25,8 +27,10 @@ export const Header: React.FC<HeaderProps> = ({
                                                   isPremium,
                                                   onOpenPremium,
                                                   onShutdown,
+                                                  storeUrl,
                                               }) => {
     const [showProBanner, setShowProBanner] = React.useState(true);
+    const compra = buyUrl(storeUrl);
 
     const languageOptions = [
         { code: 'pt', label: 'Português', flag: '🇵🇹' },
@@ -43,14 +47,14 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="bg-gradient-to-r from-amber-600/30 via-amber-500/20 to-yellow-600/30 border-b border-amber-500/40 px-4 py-2">
                     <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
                         <button
-                            onClick={() => window.open(STORE_URL, '_blank')}
+                            onClick={() => window.open(compra, '_blank')}
                             className="flex items-center gap-2 text-xs font-semibold text-amber-200 hover:text-amber-100 cursor-pointer flex-1 text-left"
-                            title={STORE_URL}
+                            title={compra}
                         >
                             <Crown className="w-4 h-4 text-amber-400 shrink-0" />
                             <span>
                                 Ative o <strong>Pro</strong> para remover a publicidade — veja os planos em{' '}
-                                <strong className="underline">loja.kwanga.cc</strong>
+                                <strong className="underline">{new URL(compra).host}</strong>
                             </span>
                         </button>
                         <button

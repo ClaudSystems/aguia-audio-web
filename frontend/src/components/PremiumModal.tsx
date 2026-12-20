@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Crown, Check, X, Key, AlertCircle, Loader, Smartphone, Wallet, Gift, WifiOff, LogOut } from 'lucide-react';
-import { STORE_URL } from '../config/pricing';
+import { buyUrl } from '../config/pricing';
 import type { LicenseInfo } from '../hooks/usePremium';
 
 function formatDate(ts: number | null | undefined, language: string): string {
@@ -86,6 +86,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     const [isDeactivating, setIsDeactivating] = useState(false);
     // Versão online (assinatura) quando o servidor envia planos; os preços ficam na loja.
     const plans = license?.plans ?? null;
+    // Pagina de pagamento do App Manager quando o backend a indica; senao, a loja.
+    const compra = buyUrl(license?.store_url);
     const hasPaidLicense = !!license && license.active && license.pro && !license.trial;
 
     const handleDeactivate = async () => {
@@ -211,20 +213,20 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         </button>
                     )}
 
-                    {/* Sem precos aqui: planos (mensal / vitalicio) e precos ficam na loja */}
+                    {/* Sem precos aqui: planos (mensal / vitalicio) e precos ficam na pagina de compra */}
                     <p className="text-center text-sm text-slate-400 py-2">
                         Planos e preços em{' '}
                         <button
-                            onClick={() => window.open(STORE_URL, '_blank')}
+                            onClick={() => window.open(compra, '_blank')}
                             className="font-semibold text-amber-300 hover:text-amber-200 underline cursor-pointer"
                         >
-                            loja.kwanga.cc
+                            {new URL(compra).host}
                         </button>
                         . Depois da compra recebe uma chave: cole-a em baixo para ativar.
                     </p>
 
                     <button
-                        onClick={() => window.open(STORE_URL, '_blank')}
+                        onClick={() => window.open(compra, '_blank')}
                         className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500 text-white font-bold text-sm shadow-lg shadow-amber-500/30 active:scale-98 transition-all cursor-pointer"
                     >
                         {buyProLabel}
