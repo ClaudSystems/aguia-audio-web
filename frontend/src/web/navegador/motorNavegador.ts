@@ -33,7 +33,7 @@ interface EstadoAssinatura {
     ligada: boolean;
     ativa: boolean;
     loja_url: string;
-    planos: { id: string; nome: string; periodo: string; mzn: number; usd: number }[];
+    planos: { id: string; nome: string; periodo: string }[];
     plano?: string | null;
     expira_em?: number | null;
     chave_fim?: string;

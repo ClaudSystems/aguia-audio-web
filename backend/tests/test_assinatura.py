@@ -72,7 +72,9 @@ def test_desligada_sem_chaves_publicas():
     _registar(c, _email())
     r = c.get("/api/assinatura").json()
     assert r["ligada"] is False and r["ativa"] is False
-    assert [p["mzn"] for p in r["planos"]] == [99, 799]
+    assert [p["id"] for p in r["planos"]] == ["mensal", "anual"]
+    # Os preços não estão no código: só no App Manager.
+    assert all("mzn" not in p and "usd" not in p for p in r["planos"])
 
 
 def test_ativar_e_chave_presa_a_conta(am):
