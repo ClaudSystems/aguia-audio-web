@@ -44,10 +44,11 @@ TOLERANCIA = 300  # 5 min para relógios desacertados
 # Depois de uma falha de rede ou de uma licença expirada, não voltar a perguntar antes disto.
 ESPERA_NOVA_TENTATIVA = timedelta(minutes=10)
 
-# Preços mostrados no site (os que se cobram estão nos planos do App Manager).
+# Planos da versão online. Os preços não ficam no código: vivem só nos planos do App Manager
+# e o cliente vê-os na loja (AM_LOJA_URL).
 PLANOS = [
-    {"id": "mensal", "nome": "Mensal", "periodo": "mês", "mzn": 99, "usd": 1.49},
-    {"id": "anual", "nome": "Anual", "periodo": "ano", "mzn": 799, "usd": 12.90},
+    {"id": "mensal", "nome": "Mensal", "periodo": "mês"},
+    {"id": "anual", "nome": "Anual", "periodo": "ano"},
 ]
 
 router = APIRouter(prefix="/api/assinatura", tags=["assinatura"])
