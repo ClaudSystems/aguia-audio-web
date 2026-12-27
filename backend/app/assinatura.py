@@ -386,6 +386,8 @@ def checkout_codigo(pedido: PedidoCodigoCheckout, conta: Annotated[Conta, Depend
     db.execute(delete(CheckoutCodigo).where(CheckoutCodigo.expira_em < agora - timedelta(hours=1)))
     db.add(CheckoutCodigo(conta_id=conta.id, codigo_hash=hashlib.sha256(token.encode()).hexdigest(),
                           expira_em=agora + DURACAO_CODIGO))
+    # Vai comprar: uma falha anterior (licença expirada) não deve adiar a nova tentativa.
+    db.execute(update(Assinatura).where(Assinatura.conta_id == conta.id).values(ultimo_erro=None))
     db.commit()
     # Voltou à loja: depois de pagar, perguntar outra vez sem esperar.
     _sem_licenca.pop(conta.id, None)
