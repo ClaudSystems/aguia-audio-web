@@ -16,26 +16,28 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import secrets
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import conta_atual, verificar_origem
 from app.config import get_settings
 from app.db import get_db
-from app.models import Assinatura, Conta
+from app.models import Assinatura, CheckoutCodigo, Conta
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +45,12 @@ TIPO_CERT = "am-machine+v1"
 TOLERANCIA = 300  # 5 min para relógios desacertados
 # Depois de uma falha de rede ou de uma licença expirada, não voltar a perguntar antes disto.
 ESPERA_NOVA_TENTATIVA = timedelta(minutes=10)
+JANELA_CONTA_MS = 5 * 60_000
+DURACAO_CODIGO = timedelta(minutes=5)
+# Conta sem licença: não voltar a perguntar ao App Manager em cada pedido. Curto, para a
+# licença aparecer logo depois de pagar.
+ESPERA_SEM_LICENCA_S = 20
+_sem_licenca: dict[int, float] = {}
 
 # Planos da versão online. Os preços não ficam no código: vivem só nos planos do App Manager
 # e o cliente vê-os na loja (AM_LOJA_URL).
@@ -70,6 +78,11 @@ def impressao(conta_id: int) -> str:
     for parte in ("conta", str(conta_id)):
         h.update(parte.encode() + b"\0")
     return "sha256:" + h.hexdigest()
+
+
+def subject(conta_id: int) -> str:
+    """Identificador da conta no App Manager (campo License.subject)."""
+    return f"aguia:{conta_id}"
 
 
 def verificar_certificado(cert: str, fingerprint: str, agora: int | None = None) -> dict:
@@ -141,6 +154,93 @@ def _emitir(caminho: str, corpo: dict, fingerprint: str) -> dict:
     return res
 
 
+def _assinar_conta(raw: bytes, ts: str) -> str:
+    segredo = get_settings().am_account_shared_secret
+    return hmac.new(segredo.encode(), f"{ts}.".encode() + raw, hashlib.sha256).hexdigest()
+
+
+def _post_conta(caminho: str, corpo: dict) -> dict:
+    """Pedido ao App Manager assinado com o segredo partilhado."""
+    cfg = get_settings()
+    raw = json.dumps(corpo).encode()
+    ts = str(int(time.time() * 1000))
+    pedido = urllib.request.Request(
+        f"{cfg.am_api}/products/{cfg.am_produto}{caminho}", data=raw, method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "recorder.kwanga.cc",
+            "x-am-timestamp": ts,
+            "x-am-signature": _assinar_conta(raw, ts),
+        },
+    )
+    try:
+        with urllib.request.urlopen(pedido, timeout=15) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            dados = json.loads(e.read())
+        except (ValueError, OSError):
+            dados = {}
+        raise ErroLicenca(dados.get("code", "ERRO"), dados.get("message", "Erro no servidor de licenças."), e.code) from e
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise ErroLicenca("SEM_LIGACAO", "Não foi possível falar com o servidor de licenças. Tente daqui a pouco.") from e
+
+
+def _emitir_conta(conta: Conta) -> dict:
+    """Certificado da licença ligada à conta, sem chave."""
+    from app import __version__
+
+    fp = impressao(conta.id)
+    nonce = secrets.token_urlsafe(24)
+    res = _post_conta("/account-activations", {
+        "subject": subject(conta.id),
+        "fingerprint": fp,
+        "machineName": f"conta {conta.id} (web)",
+        "appVersion": __version__,
+        "nonce": nonce,
+    })
+    try:
+        conteudo = verificar_certificado(res["certificate"], fp)
+    except (KeyError, ValueError) as e:
+        raise ErroLicenca("CERTIFICADO_INVALIDO", "O servidor de licenças devolveu um certificado inválido.") from e
+    if conteudo.get("nonce") != nonce:
+        raise ErroLicenca("CERTIFICADO_INVALIDO", "O servidor de licenças devolveu um certificado inválido.")
+    return res
+
+
+def _reativar(a: Assinatura, conta: Conta) -> dict:
+    if get_settings().am_account_shared_secret:
+        try:
+            return _emitir_conta(conta)
+        except ErroLicenca as e:
+            if not a.chave:
+                raise
+            log.info("activar pela conta falhou (%s); a usar a chave", e.codigo)
+    if a.chave:
+        return _ativar(a.chave, conta)
+    raise ErroLicenca("SEM_LICENCA", "Não há licença activa nesta conta.", 404)
+
+
+def _ativar_auto(conta: Conta, db: Session) -> Assinatura | None:
+    """Conta sem assinatura guardada: pergunta se já há uma licença paga nela."""
+    if not get_settings().am_account_shared_secret:
+        return None
+    if time.monotonic() - _sem_licenca.get(conta.id, -ESPERA_SEM_LICENCA_S) < ESPERA_SEM_LICENCA_S:
+        return None
+    try:
+        res = _emitir_conta(conta)
+    except ErroLicenca as e:
+        _sem_licenca[conta.id] = time.monotonic()
+        log.info("assinatura automática da conta %s: %s", conta.id, e.codigo)
+        return None
+    _sem_licenca.pop(conta.id, None)
+    a = Assinatura(conta_id=conta.id, chave=None, ativacao_id="", certificado="")
+    _guardar(a, res)
+    db.add(a)
+    db.commit()
+    return a
+
+
 def _ativar(chave: str, conta: Conta) -> dict:
     from app import __version__
 
@@ -192,7 +292,7 @@ def _atualizar(a: Assinatura, conta: Conta, db: Session) -> dict | None:
         except ErroLicenca as e:
             if e.codigo not in ("LICENCA_EXPIRADA", "ATIVACAO_INVALIDA", "CERTIFICADO_INVALIDO"):
                 raise
-            res = _ativar(a.chave, conta)
+            res = _reativar(a, conta)
         _guardar(a, res)
         db.commit()
         return verificar_certificado(a.certificado, fp)
@@ -213,7 +313,9 @@ def assinatura_ativa(conta: Conta, db: Session) -> dict | None:
         return None
     a = db.scalar(select(Assinatura).where(Assinatura.conta_id == conta.id))
     if a is None:
-        return None
+        a = _ativar_auto(conta, db)
+        if a is None:
+            return None
     return _atualizar(a, conta, db)
 
 
@@ -232,14 +334,16 @@ def _estado(conta: Conta, db: Session) -> dict:
         return {**base, "ativa": False}
     a = db.scalar(select(Assinatura).where(Assinatura.conta_id == conta.id))
     if a is None:
-        return {**base, "ativa": False}
+        a = _ativar_auto(conta, db)
+        if a is None:
+            return {**base, "ativa": False}
     c = _atualizar(a, conta, db)
     return {
         **base,
         "ativa": c is not None,
         "plano": (c or {}).get("pol"),
         "expira_em": (c or {}).get("lex"),
-        "chave_fim": a.chave[-4:],
+        "chave_fim": a.chave[-4:] if a.chave else None,
         "renovar_url": a.renovar_url,
         "erro": None if c else (a.ultimo_erro or "LICENCA_EXPIRADA"),
         "mensagem": None if c else MENSAGENS.get(a.ultimo_erro or "LICENCA_EXPIRADA", "A assinatura não está ativa."),
@@ -249,6 +353,89 @@ def _estado(conta: Conta, db: Session) -> dict:
 @router.get("")
 def estado(conta: Annotated[Conta, Depends(conta_atual)], db: Annotated[Session, Depends(get_db)]) -> dict:
     return _estado(conta, db)
+
+
+class PedidoCodigoCheckout(BaseModel):
+    voltar: str = Field(min_length=10, max_length=1024)
+
+
+def _voltar_valido(voltar: str) -> bool:
+    """Só devolve o código à página de compra da loja configurada."""
+    try:
+        alvo = urllib.parse.urlsplit(voltar)
+        loja = urllib.parse.urlsplit(get_settings().am_loja_url)
+    except ValueError:
+        return False
+    return (
+        alvo.scheme == loja.scheme
+        and alvo.netloc == loja.netloc
+        and alvo.path.startswith("/comprar/")
+        and ".." not in alvo.path
+    )
+
+
+@router.post("/checkout/codigo", dependencies=[Depends(verificar_origem)])
+def checkout_codigo(pedido: PedidoCodigoCheckout, conta: Annotated[Conta, Depends(conta_atual)],
+                    db: Annotated[Session, Depends(get_db)]) -> dict:
+    if not get_settings().am_account_shared_secret:
+        raise HTTPException(503, "A compra com a conta ainda não está configurada.")
+    if not _voltar_valido(pedido.voltar):
+        raise HTTPException(400, "Endereço de retorno inválido.")
+    agora = datetime.now(UTC)
+    token = secrets.token_urlsafe(24)
+    db.execute(delete(CheckoutCodigo).where(CheckoutCodigo.expira_em < agora - timedelta(hours=1)))
+    db.add(CheckoutCodigo(conta_id=conta.id, codigo_hash=hashlib.sha256(token.encode()).hexdigest(),
+                          expira_em=agora + DURACAO_CODIGO))
+    db.commit()
+    # Voltou à loja: depois de pagar, perguntar outra vez sem esperar.
+    _sem_licenca.pop(conta.id, None)
+    partes = urllib.parse.urlsplit(pedido.voltar)
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(partes.query, keep_blank_values=True) if k != "conta"]
+    query.append(("conta", token))
+    return {"url": urllib.parse.urlunsplit(partes._replace(query=urllib.parse.urlencode(query)))}
+
+
+def _verificar_hmac_conta(request: Request, raw: bytes) -> None:
+    segredo = get_settings().am_account_shared_secret
+    if not segredo:
+        raise HTTPException(503, "A compra com a conta ainda não está configurada.")
+    ts = request.headers.get("x-am-timestamp") or ""
+    sig = request.headers.get("x-am-signature") or ""
+    if not ts.isdigit() or not sig:
+        raise HTTPException(401, "Assinatura em falta.")
+    if abs(int(time.time() * 1000) - int(ts)) > JANELA_CONTA_MS:
+        raise HTTPException(401, "Relógio fora da janela.")
+    if not hmac.compare_digest(_assinar_conta(raw, ts), sig):
+        raise HTTPException(401, "Assinatura inválida.")
+
+
+@router.post("/checkout/trocar")
+async def checkout_trocar(request: Request, db: Annotated[Session, Depends(get_db)]) -> dict:
+    """O App Manager troca o código pela conta (pedido entre servidores, assinado)."""
+    raw = await request.body()
+    _verificar_hmac_conta(request, raw)
+    try:
+        codigo = str(json.loads(raw).get("codigo", "")).strip()
+    except (ValueError, AttributeError) as e:
+        raise HTTPException(400, "Pedido inválido.") from e
+    agora = datetime.now(UTC)
+    linha = db.scalar(select(CheckoutCodigo).where(
+        CheckoutCodigo.codigo_hash == hashlib.sha256(codigo.encode()).hexdigest()))
+    if linha is None:
+        raise HTTPException(404, "Código inválido.")
+    expira = linha.expira_em if linha.expira_em.tzinfo else linha.expira_em.replace(tzinfo=UTC)
+    if linha.usado_em is not None or expira < agora:
+        raise HTTPException(400, "Código expirado ou já usado.")
+    conta = db.get(Conta, linha.conta_id)
+    if conta is None or not conta.email_verificado:
+        raise HTTPException(403, "Conta não confirmada.")
+    r = db.execute(update(CheckoutCodigo)
+                   .where(CheckoutCodigo.id == linha.id, CheckoutCodigo.usado_em.is_(None))
+                   .values(usado_em=agora))
+    if r.rowcount != 1:
+        raise HTTPException(400, "Código já usado.")
+    db.commit()
+    return {"accountId": str(conta.id), "subject": subject(conta.id), "email": conta.email, "emailVerified": True}
 
 
 class PedidoAtivar(BaseModel):

@@ -1,8 +1,11 @@
 """Assinatura online: App Manager simulado com uma chave Ed25519 de teste."""
 
 import base64
+import hashlib
+import hmac
 import json
 import time
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -149,3 +152,77 @@ def test_desativar(am):
     r = c.post("/api/assinatura/desativar", headers=ORIGEM).json()
     assert r["ativa"] is False and "chave_fim" not in r
     assert am.chamadas[-1].endswith("/deactivate")
+
+
+SEGREDO_CONTA = "segredo-de-teste-conta-aguia-1234567890"
+LOJA = "https://appmanager.kwanga.cc/comprar/aguia-recorder"
+
+
+def _assinado(raw: str, ts: str | None = None) -> dict[str, str]:
+    ts = ts or str(int(time.time() * 1000))
+    sig = hmac.new(SEGREDO_CONTA.encode(), f"{ts}.".encode() + raw.encode(), hashlib.sha256).hexdigest()
+    return {"content-type": "application/json", "x-am-timestamp": ts, "x-am-signature": sig}
+
+
+@pytest.fixture
+def conta_ligada(monkeypatch):
+    monkeypatch.setenv("AM_CHAVES_PUBLICAS", f"{KID}={_PUB}")
+    monkeypatch.setenv("AM_ACCOUNT_SHARED_SECRET", SEGREDO_CONTA)
+    get_settings.cache_clear()
+    assinatura._sem_licenca.clear()
+    yield
+    get_settings.cache_clear()
+    assinatura._sem_licenca.clear()
+
+
+def _codigo(c: TestClient) -> str:
+    r = c.post("/api/assinatura/checkout/codigo", json={"voltar": LOJA + "?estado=abc"}, headers=ORIGEM)
+    assert r.status_code == 200, r.text
+    q = parse_qs(urlparse(r.json()["url"]).query)
+    assert q["estado"] == ["abc"]
+    return q["conta"][0]
+
+
+def test_checkout_codigo_e_troca(conta_ligada):
+    anonimo = TestClient(app)
+    r = anonimo.post("/api/assinatura/checkout/codigo", json={"voltar": LOJA}, headers=ORIGEM)
+    assert r.status_code == 401
+    c = TestClient(app)
+    email = _email()
+    _registar(c, email)
+    for mau in ("https://mau.exemplo/comprar/x", "https://appmanager.kwanga.cc/outra"):
+        assert c.post("/api/assinatura/checkout/codigo", json={"voltar": mau}, headers=ORIGEM).status_code == 400
+    raw = json.dumps({"codigo": _codigo(c)})
+    servidor = TestClient(app)
+    assert servidor.post("/api/assinatura/checkout/trocar", content=raw, headers=_assinado(raw, ts="123")).status_code == 401
+    r = servidor.post("/api/assinatura/checkout/trocar", content=raw, headers=_assinado(raw))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["subject"] == f"aguia:{d['accountId']}" and d["email"] == email.lower() and d["emailVerified"] is True
+    # Uso único
+    assert servidor.post("/api/assinatura/checkout/trocar", content=raw, headers=_assinado(raw)).status_code == 400
+
+
+def test_licenca_paga_activa_sozinha(conta_ligada, monkeypatch):
+    chamadas: list[dict] = []
+    paga = {"ja": False}
+
+    def post_conta(caminho: str, corpo: dict) -> dict:
+        assert caminho == "/account-activations"
+        chamadas.append(corpo)
+        if not paga["ja"]:
+            raise assinatura.ErroLicenca("SEM_LICENCA", "Não há licença ativa nesta conta.", 404)
+        return {"activationId": "a-conta", "renewUrl": None,
+                "certificate": _cert(corpo["fingerprint"], corpo["nonce"], int(time.time()) + 30 * 86400)}
+
+    monkeypatch.setattr(assinatura, "_post_conta", post_conta)
+    c = TestClient(app)
+    _registar(c, _email())
+    assert c.get("/api/assinatura").json()["ativa"] is False
+    assert c.get("/api/assinatura").json()["ativa"] is False
+    assert len(chamadas) == 1  # não repete o pedido logo a seguir
+    paga["ja"] = True
+    _codigo(c)  # passou pela loja: volta a perguntar de imediato
+    e = c.get("/api/assinatura").json()
+    assert e["ativa"] is True and e["chave_fim"] is None
+    assert chamadas[-1]["subject"].startswith("aguia:")
