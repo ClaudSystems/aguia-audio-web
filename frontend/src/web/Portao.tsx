@@ -4,7 +4,7 @@
  *   2. confirma que o motor de gravação está a correr neste PC (127.0.0.1:8000);
  *      se não estiver, mostra como o instalar e volta a verificar sozinho.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import App from '../App';
 import { api, Conta } from './api';
 import { INSTALADOR_URL, motorVersao } from './motor';
@@ -492,12 +492,38 @@ const BarraConta: React.FC<{ conta: Conta; sair: () => void }> = ({ conta, sair 
     </div>
 );
 
+// Quem vem da loja para comprar: guardado 1 hora, para sobreviver à confirmação do e-mail.
+const CHECKOUT_CHAVE = 'aguia.checkout.v1';
+const CHECKOUT_MS = 60 * 60_000;
+
+function lerCheckout(): { voltar: string } | null {
+    const q = new URLSearchParams(window.location.search);
+    const voltar = q.get('checkout') ? q.get('voltar') : null;
+    try {
+        if (voltar) {
+            localStorage.setItem(CHECKOUT_CHAVE, JSON.stringify({ voltar, ate: Date.now() + CHECKOUT_MS }));
+            return { voltar };
+        }
+        const g = JSON.parse(localStorage.getItem(CHECKOUT_CHAVE) ?? 'null');
+        return g && typeof g.voltar === 'string' && g.ate > Date.now() ? { voltar: g.voltar } : null;
+    } catch {
+        return voltar ? { voltar } : null;
+    }
+}
+
+function esquecerCheckout() {
+    try { localStorage.removeItem(CHECKOUT_CHAVE); } catch { /* ignorar */ }
+}
+
 export default function Portao() {
     const [caminho, setCaminho] = useState(window.location.pathname);
     const [conta, setConta] = useState<Conta | null | undefined>(undefined);
     const [motor, setMotor] = useState<string | null | undefined>(undefined);
     const [aVerificar, setAVerificar] = useState(false);
     const [modo, setModo] = useState<Modo | null>(lerModo);
+    const [checkout] = useState(lerCheckout);
+    const [erroCheckout, setErroCheckout] = useState('');
+    const checkoutPedido = useRef(false);
     const escolherModo = useCallback((m: Modo) => {
         guardarModo(m);
         // O modo browser substitui o acesso ao motor nesta página; para sair dele, recarregar.
@@ -509,6 +535,15 @@ export default function Portao() {
         if (caminho === '/privacidade' || caminho === '/termos' || caminho === '/confirmar') return;
         api<Conta>('/auth/eu').then(setConta).catch(() => setConta(null));
     }, [caminho]);
+
+    // Com sessão e vindo da loja: pede o código de uso único e volta à página de compra.
+    useEffect(() => {
+        if (!conta || !checkout || checkoutPedido.current) return;
+        checkoutPedido.current = true;
+        api<{ url: string }>('/assinatura/checkout/codigo', { metodo: 'POST', corpo: { voltar: checkout.voltar } })
+            .then((r) => { esquecerCheckout(); window.location.assign(r.url); })
+            .catch((err) => { esquecerCheckout(); setErroCheckout((err as Error).message); });
+    }, [conta, checkout]);
 
     const verificar = useCallback(async () => {
         setAVerificar(true);
@@ -550,6 +585,15 @@ export default function Portao() {
         return <Moldura><NovaSenha token={token} aoEntrar={(c) => { setConta(c); setCaminho('/'); }} /></Moldura>;
     }
     if (conta === null) return <Moldura><Entrada aoEntrar={setConta} /></Moldura>;
+    if (checkout && !erroCheckout) return <Moldura><p className="text-sm">A voltar à loja para pagar…</p></Moldura>;
+    if (erroCheckout) {
+        return (
+            <Moldura>
+                <p className="text-sm text-red-400">{erroCheckout}</p>
+                <a className="text-sm underline text-emerald-400" href="/">Continuar para o Águia</a>
+            </Moldura>
+        );
+    }
     if (modo === null) return <Moldura><EscolherModo escolher={escolherModo} sair={sair} /></Moldura>;
     if (modo === 'navegador') {
         const motorNavegador = instalarMotorNavegador();

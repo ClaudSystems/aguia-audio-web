@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     am_chaves_publicas: str = ""
     # Página da loja do App Manager onde o cliente escolhe mensal ou anual e paga.
     am_loja_url: str = "https://appmanager.kwanga.cc/comprar/aguia-recorder"
+    # Segredo partilhado com o App Manager (32+ caracteres): comprar com a conta e activar sem chave.
+    # Vazio = desligado.
+    am_account_shared_secret: str = ""
 
     @property
     def chaves_publicas(self) -> dict[str, str]:
