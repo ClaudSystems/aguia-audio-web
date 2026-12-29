@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { telemetryService } from '../services/telemetryService';
 import * as fx from '../services/playbackFx';
+import type { CortesGratis } from '../utils/cortesGratis';
 
 const WS_URL = 'ws://127.0.0.1:8000/ws';
 const API_URL = 'http://127.0.0.1:8000';
@@ -92,6 +93,9 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
     const [selectedDeviceId, setSelectedDeviceId] = useState<string>('default');
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [audioNotice, setAudioNotice] = useState<AudioNotice | null>(null);
+    // Cortes grátis desta gravação, contados pelo motor (null: motor que não conhece o limite).
+    const [freeSplit, setFreeSplit] = useState<CortesGratis | null>(null);
+    const reporCortesRef = useRef<boolean>(false);
     const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const dismissNotice = useCallback(() => {
         if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
@@ -288,6 +292,9 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                         if (payload && payload.auto_split !== undefined) {
                             setRecordingMode(payload.auto_split ? 'auto_split' : 'continuous');
                         }
+                        if (payload && payload.recording !== undefined) {
+                            setFreeSplit((payload.free_split as CortesGratis) ?? null);
+                        }
                         if (payload && payload.tracks_saved !== undefined) {
                             setSessionTrackCount(payload.tracks_saved);
                         }
@@ -396,6 +403,11 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                         setProcessingProgress(null);
                         setSilenceCountdown(null);
                         socket.send(JSON.stringify({ action: 'get_recordings' }));
+                        // O motor do Windows corta ao guardar: só agora se podem ligar outra vez.
+                        if (reporCortesRef.current) {
+                            reporCortesRef.current = false;
+                            socket.send(JSON.stringify({ action: 'enable_auto_split' }));
+                        }
                     } else if (type === 'track_saved') {
                         if (payload) {
                             const newTrack: Track = {
@@ -412,6 +424,8 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
                             setSessionTrackCount((prev) => prev + 1);
                             sendTelemetryEvent('track_saved', { filename: payload.filename, duration: payload.duration || 0 });
                         }
+                    } else if (type === 'free_split') {
+                        if (payload) setFreeSplit(payload as CortesGratis);
                     } else if (type === 'split_mode_changed') {
                         if (payload && payload.auto_split !== undefined) {
                             setRecordingMode(payload.auto_split ? 'auto_split' : 'continuous');
@@ -573,6 +587,16 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
             wsRef.current.send(JSON.stringify({ action: mode === 'auto_split' ? 'enable_auto_split' : 'disable_auto_split' }));
         }
     }, []);
+
+    /** Limite grátis: esta gravação deixa de ser cortada; os cortes voltam quando ela estiver guardada. */
+    const suspendAutoSplit = useCallback(() => {
+        reporCortesRef.current = true;
+        changeRecordingMode('continuous');
+    }, [changeRecordingMode]);
+    const restoreAutoSplit = useCallback(() => {
+        reporCortesRef.current = false;
+        changeRecordingMode('auto_split');
+    }, [changeRecordingMode]);
 
     const changeInputGain = useCallback((gain: number) => {
         setInputGain(gain);
@@ -1064,6 +1088,9 @@ export function useAudioEngine(rootDirectoryParam: string = '') {
         recordingState,
         recordingMode,
         setRecordingMode: changeRecordingMode,
+        freeSplit,
+        suspendAutoSplit,
+        restoreAutoSplit,
         elapsedMs,
         currentTrackElapsedMs,
         sessionTrackCount,

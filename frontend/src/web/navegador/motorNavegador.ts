@@ -7,6 +7,7 @@ import { escolherPasta, pastaGuardada, suportaPastas, temPermissao } from './pas
 import type { PedidoCodificador, PedidoSaida, RespostaCodificador } from './codificador.worker';
 import { suportaOpus } from './opusOgg';
 import { api } from '../api';
+import { ContadorCortes, CortesGratis, LIMITE_CORTES_SEG } from '../../utils/cortesGratis';
 
 const BASE_HTTP = 'http://127.0.0.1:8000';
 const BASE_WS = 'ws://127.0.0.1:8000';
@@ -64,6 +65,7 @@ interface Gravacao {
     anterior: { l: Float32Array; r: Float32Array } | null;
     temporizador?: number;
     dispositivo: string;
+    cortes: ContadorCortes; // plano grátis: cortes automáticos até 45 min por gravação
 }
 
 interface Registo {
@@ -235,9 +237,12 @@ export class MotorNavegador {
 
     // ─── Teste Pro de 30 dias (como na app desktop), um por conta, no servidor ───
     private estadoTeste: EstadoTeste = { active: false, started: false, days_remaining: 0, trial_duration_days: DIAS_TESTE };
+    private testeLido = false;
     private async teste(iniciar = false): Promise<EstadoTeste> {
         try {
             this.estadoTeste = await api<EstadoTeste>(iniciar ? '/teste/iniciar' : '/teste', iniciar ? { metodo: 'POST' } : {});
+            this.testeLido = true;
+            this.reporCortes();
         } catch {
             /* sem rede ou sem sessão: fica o último estado conhecido */
         }
@@ -248,6 +253,7 @@ export class MotorNavegador {
     private async assinatura(): Promise<EstadoAssinatura | null> {
         try {
             this.estadoAssinatura = await api<EstadoAssinatura>('/assinatura');
+            this.reporCortes();
         } catch {
             /* sem rede ou sem sessão: fica o último estado conhecido */
         }
@@ -265,6 +271,30 @@ export class MotorNavegador {
     }
     private get temPro() {
         return this.estadoTeste.active || !!this.estadoAssinatura?.ativa;
+    }
+
+    // ─── Plano grátis: cortes automáticos até 45 min por gravação ─────────────
+    /** Cortes a valer agora: a escolha do utilizador, menos quando o limite grátis desta gravação acabou. */
+    private get cortando() {
+        return this.autoSplit && !this.g?.cortes.limitado(this.temPro);
+    }
+    private cortesGratis(): CortesGratis {
+        const c = this.g?.cortes;
+        return { limit_seconds: LIMITE_CORTES_SEG, used_seconds: c?.usados(this.temPro) ?? 0, reached: !!c?.limitado(this.temPro) };
+    }
+    private contarCortes(segs: number) {
+        const mudou = this.g!.cortes.somar(segs, this.temPro, this.testeLido && this.estadoAssinatura !== null);
+        if (!mudou) return;
+        // Perto do fim, confirmar o plano outra vez: a pessoa pode ter pago entretanto.
+        if (mudou === 'quase') { void this.assinatura(); void this.teste(); }
+        this.emitir('free_split', this.cortesGratis());
+        if (mudou === 'fim') this.emitir('split_mode_changed', { auto_split: this.cortando });
+    }
+    /** Pagou a meio de uma gravação já no limite: os cortes voltam sem ter de parar. */
+    private reporCortes() {
+        if (!this.g?.cortes.avisou || !this.temPro) return;
+        this.emitir('free_split', this.cortesGratis());
+        this.emitir('split_mode_changed', { auto_split: this.cortando });
     }
 
     // ─── EQ de 10 bandas na entrada (como o motor) ───────────────────────────
@@ -316,7 +346,8 @@ export class MotorNavegador {
             tracks_saved: this.faixasSessao,
             output_dir: this.pasta?.name ?? '',
             device: g?.dispositivo ?? null,
-            auto_split: this.autoSplit,
+            auto_split: this.cortando,
+            free_split: this.cortesGratis(),
             processing_state: 'idle',
             processing_progress: 0,
             auto_stop_silence_seconds: this.autoPararSeg,
@@ -551,7 +582,8 @@ export class MotorNavegador {
             case 'disable_auto_split':
                 this.autoSplit = a === 'enable_auto_split';
                 this.guardarEstado();
-                this.emitir('split_mode_changed', { auto_split: this.autoSplit });
+                this.emitir('split_mode_changed', { auto_split: this.cortando });
+                if (this.autoSplit && !this.cortando) this.emitir('free_split', this.cortesGratis());
                 return;
             case 'set_input_volume':
                 this.volumeEntrada = Math.max(0, Math.min(2, Number(d.volume ?? 80) / 100));
@@ -741,6 +773,7 @@ export class MotorNavegador {
                     this.estadoAssinatura = await api<EstadoAssinatura>('/assinatura/ativar', {
                         metodo: 'POST', corpo: { chave: String(corpo.license_key ?? '') },
                     });
+                    this.reporCortes();
                     return json({ success: this.estadoAssinatura.ativa });
                 } catch (e) {
                     return json({ success: false, code: 'ERRO', error: (e as Error).message });
@@ -897,6 +930,7 @@ export class MotorNavegador {
             inicio: performance.now(), pausadoEm: null, pausaTotal: 0,
             faixa: null, dir, silencio: 0, anterior: null, opus: await this.opusOk, silencioContinuo: 0, somRetoma: 0, autoPausado: false,
             dispositivo: [nomeDisp(sistema), nomeDisp(mic)].filter(Boolean).join(' + ') || 'browser',
+            cortes: new ContadorCortes(this.temPro),
         };
         this.faixasSessao = 0;
         this.aplicarMistura();
@@ -978,7 +1012,8 @@ export class MotorNavegador {
         if (g.pausadoEm) return;
         if (this.autoPararSeg > 0 && this.pararPorSilencio(silencio, segs)) return;
 
-        if (this.autoSplit) {
+        if (this.cortando) this.contarCortes(segs);
+        if (this.cortando) {
             if (!g.faixa) {
                 if (!silencio) {
                     this.abrirFaixa();
@@ -993,7 +1028,11 @@ export class MotorNavegador {
             this.escreverBloco(l, r);
             if (g.silencio >= this.silencioMin) this.fecharFaixa(this.faixaMin);
         } else {
-            if (!g.faixa) this.abrirFaixa();
+            if (!g.faixa) {
+                this.abrirFaixa();
+                if (g.anterior) this.escreverBloco(g.anterior.l, g.anterior.r);
+                g.anterior = null;
+            }
             this.escreverBloco(l, r);
         }
     }
@@ -1003,13 +1042,13 @@ export class MotorNavegador {
         const g = this.g!;
         if (!silencio) { g.silencioContinuo = 0; return false; }
         g.silencioContinuo += segs;
-        const limite = this.autoSplit ? this.autoPararSeg * 1.2 : this.autoPararSeg;
+        const limite = this.cortando ? this.autoPararSeg * 1.2 : this.autoPararSeg;
         this.emitir('silence_countdown', {
             seconds_left: Math.max(0, limite - g.silencioContinuo), total: limite,
-            mode: this.autoSplit ? 'auto_split' : 'continuous',
+            mode: this.cortando ? 'auto_split' : 'continuous',
         });
         if (g.silencioContinuo < limite) return false;
-        if (this.autoSplit) {
+        if (this.cortando) {
             void this.parar();
         } else {
             g.autoPausado = true;
@@ -1058,7 +1097,7 @@ export class MotorNavegador {
         const g = this.g;
         if (!g) return;
         this.fecharFaixa(0.5);
-        if (!this.autoSplit) this.abrirFaixa();
+        if (!this.cortando) this.abrirFaixa();
     }
 
     async parar(descartar = false) {

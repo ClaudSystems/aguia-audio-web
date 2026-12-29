@@ -35,6 +35,7 @@ interface PremiumModalProps {
     licenseInvalidLabel: string;
     licenseErrorLabel: string;
     insertLicenseLabel: string;
+    benefitCortes: string;
     benefit1: string;
     benefit2: string;
     benefit3: string;
@@ -69,6 +70,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                                                               licenseInvalidLabel,
                                                               licenseErrorLabel,
                                                               insertLicenseLabel,
+                                                              benefitCortes,
                                                               benefit1,
                                                               benefit2,
                                                               benefit3,
@@ -103,7 +105,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
     if (!show) return null;
 
-    const benefits = [benefit1, benefit2, benefit3, benefit4];
+    const benefits = [benefitCortes, benefit1, benefit2, benefit3, benefit4];
 
     const handleActivate = async () => {
         if (!licenseKey.trim()) {

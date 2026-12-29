@@ -35,7 +35,8 @@ interface RecorderConsoleProps {
     autoSplitModeLabel: string;
     continuousDesc: string;
     autoSplitDesc: string;
-    hasProAccess: boolean;
+    /** Plano grátis: os 45 minutos de cortes desta gravação acabaram. */
+    splitLimitReached: boolean;
     onOpenPremium: () => void;
     destinationLabel: string;
     totalRecordingTime: string;
@@ -74,7 +75,7 @@ export const RecorderConsole: React.FC<RecorderConsoleProps> = ({
                                                                     autoSplitModeLabel,
                                                                     continuousDesc,
                                                                     autoSplitDesc,
-                                                                    hasProAccess,
+                                                                    splitLimitReached,
                                                                     onOpenPremium,
                                                                     destinationLabel: _destinationLabel,
                                                                     totalRecordingTime,
@@ -107,7 +108,7 @@ export const RecorderConsole: React.FC<RecorderConsoleProps> = ({
     };
 
     const handleAutoSplitClick = () => {
-        if (!hasProAccess) {
+        if (splitLimitReached) {
             onOpenPremium();
             return;
         }
@@ -127,18 +128,17 @@ export const RecorderConsole: React.FC<RecorderConsoleProps> = ({
                         <button
                             id="mode-auto-split"
                             onClick={handleAutoSplitClick}
-                            title={!hasProAccess ? 'Funcionalidade Pro' : undefined}
                             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                recordingMode === 'auto_split' && hasProAccess
+                                recordingMode === 'auto_split'
                                     ? 'bg-emerald-500 text-slate-950 shadow-md font-bold'
-                                    : !hasProAccess
+                                    : splitLimitReached
                                         ? 'text-slate-500 hover:text-amber-400 opacity-70'
                                         : 'text-slate-400 hover:text-white'
                             }`}
                         >
                             <Scissors className="w-3.5 h-3.5" />
                             <span>{autoSplitModeLabel}</span>
-                            {!hasProAccess && <Lock className="w-3 h-3 text-amber-400" />}
+                            {splitLimitReached && <Lock className="w-3 h-3 text-amber-400" />}
                         </button>
                         <button
                             id="mode-continuous"

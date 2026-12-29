@@ -21,6 +21,8 @@ import { BottomBanner } from './components/BottomBanner';
 import { usePersistentSettings } from './hooks/usePersistentSettings';
 import { usePremium } from './hooks/usePremium';
 import { useTrial } from './hooks/useTrial';
+import { useCortesGratis } from './hooks/useCortesGratis';
+import { AvisoCortesGratis } from './components/AvisoCortesGratis';
 import { PremiumModal } from './components/PremiumModal';
 import { ProcessingOverlay } from './components/ProcessingOverlay';
 import { SilenceConfigPanel } from './components/SilenceConfigPanel';
@@ -37,8 +39,8 @@ import { ShutdownOverlay } from './components/ShutdownOverlay';
 export default function App() {
     const { showEula, isAccepted, acceptEula, declineEula } = useEula();
     const { settings, updateSettings } = usePersistentSettings();
-    const { isPremium, showPremiumModal, activatePremium, openPremiumModal, closePremiumModal, license, deactivatePremium } = usePremium();
-    const { isTrialActive, daysRemaining } = useTrial();
+    const { isPremium, showPremiumModal, activatePremium, openPremiumModal, closePremiumModal, license, deactivatePremium, isLoading: aLerPremium, refreshStatus } = usePremium();
+    const { isTrialActive, daysRemaining, isLoading: aLerTeste } = useTrial();
 
     const [showSettingsModal, setShowSettingsModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -113,6 +115,9 @@ export default function App() {
         recordingState,
         recordingMode,
         setRecordingMode,
+        freeSplit,
+        suspendAutoSplit,
+        restoreAutoSplit,
         elapsedMs,
         currentTrackElapsedMs,
         silenceConfig,
@@ -225,6 +230,17 @@ export default function App() {
 
     const language = settings.language as Language;
     const hasProAccess = isPremium || isTrialActive;
+    const cortes = useCortesGratis({
+        hasProAccess,
+        planoPronto: !aLerPremium && !aLerTeste,
+        recordingState,
+        recordingMode,
+        elapsedMs,
+        doMotor: freeSplit,
+        suspenderCortes: suspendAutoSplit,
+        reporCortes: restoreAutoSplit,
+        refrescarPlano: refreshStatus,
+    });
 
     // EQ: o mesmo painel serve a entrada (gravacao) ou a reproducao
     const playbackEq = usePlaybackEq(wsRef, eq.eq, hasProAccess);
@@ -365,6 +381,19 @@ export default function App() {
                             </div>
                         )}
 
+                        {cortes.visivel && (
+                            <AvisoCortesGratis
+                                fim={cortes.fase === 'fim'}
+                                texto={getTranslation(language, cortes.fase === 'fim'
+                                    ? (cortes.inteira ? 'free_split_end_whole' : 'free_split_end')
+                                    : (cortes.inteira ? 'free_split_soon_whole' : 'free_split_soon'))}
+                                botao={getTranslation(language, 'free_split_button')}
+                                fecharLabel={getTranslation(language, 'close_player')}
+                                onOpenPremium={openPremiumModal}
+                                onFechar={cortes.fechar}
+                            />
+                        )}
+
                         {memoryInfo && memoryInfo.available_gb > 0 && memoryInfo.available_gb < 2 && (
                             <div className="bg-amber-950/60 border border-amber-600/50 rounded-xl p-3 text-xs text-amber-200 flex items-center gap-2 shadow-lg">
                                 <span className="text-base">⚠️</span>
@@ -400,10 +429,12 @@ export default function App() {
                                     continuousModeLabel={getTranslation(language, 'continuous_mode')}
                                     autoSplitModeLabel={getTranslation(language, 'auto_split_mode')}
                                     continuousDesc={getTranslation(language, 'continuous_desc')}
-                                    autoSplitDesc={getTranslation(language, 'auto_split_desc')}
+                                    autoSplitDesc={hasProAccess
+                                        ? getTranslation(language, 'auto_split_desc')
+                                        : `${getTranslation(language, 'auto_split_desc')} (${getTranslation(language, 'free_split_hint')})`}
+                                    splitLimitReached={cortes.fase === 'fim' && recordingState !== 'idle'}
                                     onSetTimer={setRecordingTimer}
                                     timerMinutes={timerMinutes}
-                                    hasProAccess={hasProAccess}
                                     onOpenPremium={openPremiumModal}
                                     destinationLabel={getTranslation(language, 'destination_label')}
                                     totalRecordingTime={getTranslation(language, 'total_recording_time')}
@@ -908,6 +939,7 @@ export default function App() {
                 licenseInvalidLabel={getTranslation(language, 'license_invalid')}
                 licenseErrorLabel={getTranslation(language, 'license_error')}
                 insertLicenseLabel={getTranslation(language, 'insert_license')}
+                benefitCortes={getTranslation(language, 'benefit_auto_split')}
                 benefit1={getTranslation(language, 'benefit1')}
                 benefit2={getTranslation(language, 'benefit2')}
                 benefit3={getTranslation(language, 'benefit3')}
