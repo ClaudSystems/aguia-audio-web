@@ -1,0 +1,11 @@
+:80 {
+	root * /srv
+	encode zstd gzip
+
+	# Páginas abertas a partir de links de e-mail: nunca nos motores de pesquisa.
+	@privadas path /confirmar /recuperar
+	header @privadas X-Robots-Tag noindex
+
+	try_files {path} /index.html
+	file_server
+}

@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
+    <title>Águia Audio Recorder: gravar o som do PC no browser ou no Windows</title>
+    <meta name="description" content="Grave o que se ouve no seu PC (rádio online, aulas, reuniões, música) em MP3, no Chrome ou no Edge, sem instalar nada. O áudio nunca sai do seu computador." />
+    <link rel="canonical" href="https://recorder.kwanga.cc/" />
+
     <!-- Favicon and Logo -->
     <link rel="icon" type="image/x-icon" href="/aguia.ico" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -12,15 +16,141 @@
     <link rel="apple-touch-icon" href="/logo64.png" />
 
     <!-- Social meta tags -->
-    <meta property="og:title" content="Aguia Audio Recorder" />
-    <meta property="og:description" content="Grave o áudio do seu PC e comande-o a partir do browser" />
-    <meta property="og:image" content="/logo64.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Águia Audio Recorder" />
+    <meta property="og:url" content="https://recorder.kwanga.cc/" />
+    <meta property="og:locale" content="pt_PT" />
+    <meta property="og:title" content="Águia Audio Recorder: gravar o som do PC" />
+    <meta property="og:description" content="Grave o que se ouve no seu PC em MP3, no browser ou com o programa para Windows. O áudio nunca sai do seu computador." />
+    <meta property="og:image" content="https://recorder.kwanga.cc/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Logótipo do Águia Audio Recorder: uma águia dourada" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#0B101D" />
 
-    <title>Águia Audio Recorder</title>
+    <!-- Dados para os motores de pesquisa: só o que está escrito na página. -->
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebSite",
+                "@id": "https://recorder.kwanga.cc/#site",
+                "url": "https://recorder.kwanga.cc/",
+                "name": "Águia Audio Recorder",
+                "alternateName": "Aguia Audio Recorder",
+                "inLanguage": "pt"
+            },
+            {
+                "@type": "SoftwareApplication",
+                "@id": "https://recorder.kwanga.cc/#app",
+                "name": "Águia Audio Recorder",
+                "alternateName": "Aguia Audio Recorder",
+                "url": "https://recorder.kwanga.cc/",
+                "image": "https://recorder.kwanga.cc/og.jpg",
+                "screenshot": "https://recorder.kwanga.cc/gravacao.webp",
+                "description": "Gravador do som do PC: grava em MP3 o que se ouve no computador, no browser ou com um programa para Windows.",
+                "applicationCategory": "MultimediaApplication",
+                "operatingSystem": "Windows 10, Windows 11",
+                "browserRequirements": "Chrome ou Edge, em computador",
+                "publisher": { "@type": "Organization", "name": "Claudsystems" }
+            }
+        ]
+    }
+    </script>
 </head>
-<body>
-<div id="root"></div>
+<body class="bg-[#070a12]">
+<div id="root" class="empty:min-h-screen"></div>
+
+<!--
+    Apresentação do Águia, à vista de quem ainda não entrou. Está aqui, e não no React,
+    para os motores de pesquisa a lerem sem correr JavaScript. O Portao.tsx esconde-a
+    depois de entrar na conta. Só afirmar aqui o que a app já faz.
+-->
+<main id="sobre" class="bg-[#070a12] text-slate-300 px-4 pb-20 pt-4 leading-relaxed">
+    <div class="max-w-4xl mx-auto space-y-14">
+        <section class="space-y-4 border-t border-slate-800 pt-14">
+            <h1 class="text-3xl sm:text-4xl font-bold text-slate-100">Grave o som do seu PC, no browser ou no Windows</h1>
+            <p>
+                O Águia Audio Recorder grava o que se ouve no computador: rádio online, aulas, reuniões ou
+                música. Também grava o microfone, ou os dois ao mesmo tempo, sem cabos. As gravações ficam numa
+                pasta escolhida por si e o áudio nunca sai do seu computador.
+            </p>
+            <img src="/gravacao.webp" width="1113" height="792" loading="lazy"
+                class="w-full h-auto rounded-xl border border-slate-800"
+                alt="Consola do Águia a gravar, com medidor de volume, corte por silêncio e equalizador" />
+        </section>
+
+        <section class="space-y-4">
+            <h2 class="text-2xl font-semibold text-slate-100">Duas formas de gravar</h2>
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-6 space-y-2">
+                    <h3 class="text-lg font-semibold text-slate-100">No browser, sem instalar</h3>
+                    <p>
+                        Crie uma conta, escolha a pasta e comece a gravar em MP3. Funciona no Chrome e no Edge,
+                        num computador com Windows.
+                    </p>
+                </div>
+                <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-6 space-y-2">
+                    <h3 class="text-lg font-semibold text-slate-100">Com o motor para Windows</h3>
+                    <p>
+                        Um pequeno programa para Windows 10 e 11 de 64 bits, comandado a partir desta página.
+                        Grava com o browser fechado, corta faixas e iguala o volume das gravações.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <section class="space-y-4">
+            <h2 class="text-2xl font-semibold text-slate-100">O que pode fazer</h2>
+            <ul class="list-disc pl-5 space-y-2">
+                <li><b class="text-slate-100">Separar faixas pelos silêncios:</b> cada parte entre silêncios fica no seu ficheiro.</li>
+                <li><b class="text-slate-100">Escolher o formato:</b> MP3 até 320 kbps ou Opus, mais leve para partilhar.</li>
+                <li><b class="text-slate-100">Ajustar o som:</b> equalizador de 10 bandas e medidor de volume.</li>
+                <li><b class="text-slate-100">Parar sozinho:</b> a gravação termina depois do tempo de silêncio que definir.</li>
+            </ul>
+        </section>
+
+        <section class="space-y-4">
+            <h2 class="text-2xl font-semibold text-slate-100">Grátis para começar</h2>
+            <p>
+                A gravação contínua em MP3 a 128 kbps é grátis. Cada conta nova traz 30 dias de teste da versão
+                Pro, que junta a separação automática de faixas, o MP3 até 320 kbps, o Opus, o equalizador e a
+                paragem automática.
+            </p>
+            <p>
+                <a class="text-emerald-400 underline" href="https://loja.kwanga.cc/pt/apps/aguia-audio-recorder#planos">Ver planos e preços na loja Kwanga</a>
+            </p>
+        </section>
+
+        <section class="space-y-4">
+            <h2 class="text-2xl font-semibold text-slate-100">Perguntas frequentes</h2>
+            <h3 class="font-semibold text-slate-100">As minhas gravações vão para a internet?</h3>
+            <p>
+                Não. A gravação é feita no seu computador e guardada na pasta que escolheu. Nenhum áudio é
+                enviado para os nossos servidores.
+            </p>
+            <h3 class="font-semibold text-slate-100">Preciso de cabos ou do Stereo Mix?</h3>
+            <p>Não. O Águia capta o som do computador diretamente.</p>
+            <h3 class="font-semibold text-slate-100">Funciona no telemóvel?</h3>
+            <p>Ainda não. Para gravar precisa de um computador.</p>
+            <h3 class="font-semibold text-slate-100">Posso gravar tudo?</h3>
+            <p>
+                Grave só o que tem o direito de gravar e respeite a privacidade das outras pessoas.
+            </p>
+        </section>
+
+        <footer class="border-t border-slate-800 pt-6 text-sm text-slate-400">
+            Conhecer o Águia noutra língua:
+            <a class="underline" lang="en" hreflang="en" href="https://loja.kwanga.cc/en/apps/aguia-audio-recorder">English</a> ·
+            <a class="underline" lang="es" hreflang="es" href="https://loja.kwanga.cc/es/apps/aguia-audio-recorder">Español</a> ·
+            <a class="underline" lang="zh" hreflang="zh" href="https://loja.kwanga.cc/zh/apps/aguia-audio-recorder">中文</a> ·
+            <a class="underline" lang="hi" hreflang="hi" href="https://loja.kwanga.cc/hi/apps/aguia-audio-recorder">हिन्दी</a> ·
+            <a class="underline" lang="ar" hreflang="ar" href="https://loja.kwanga.cc/ar/apps/aguia-audio-recorder">العربية</a>
+        </footer>
+    </div>
+</main>
 
 <script type="module" src="/src/main.tsx"></script>
 </body>
