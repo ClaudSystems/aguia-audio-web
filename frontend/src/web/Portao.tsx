@@ -16,8 +16,9 @@ import { suportaPastas } from './navegador/pasta';
 const suportaGravacao = (): boolean =>
     typeof AudioWorkletNode !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
-const Moldura: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-    <div className="min-h-screen bg-[#070a12] text-slate-300 flex items-center justify-center px-4 py-10">
+// `apresentacao`: ecrã de entrada, com a apresentação do Águia (index.html, #sobre) logo abaixo.
+const Moldura: React.FC<{ children: React.ReactNode; apresentacao?: boolean }> = ({ children, apresentacao }) => (
+    <div className={`${apresentacao ? 'min-h-[85vh]' : 'min-h-screen'} bg-[#070a12] text-slate-300 flex items-center justify-center px-4 py-10`}>
         <div className="w-full max-w-md space-y-6">
             <div className="flex items-center gap-3">
                 <img src="/logo64.png" alt="" className="w-12 h-12" />
@@ -27,6 +28,9 @@ const Moldura: React.FC<{ children: React.ReactNode }> = ({ children }) => (
                 </div>
             </div>
             {children}
+            {apresentacao && (
+                <a className="block text-sm underline text-emerald-400" href="#sobre">O que é o Águia e o que faz</a>
+            )}
             <div className="text-xs text-slate-500">
                 <a className="underline" href="/privacidade">Privacidade</a> ·{' '}
                 <a className="underline" href="/termos">Termos</a>
@@ -545,6 +549,13 @@ export default function Portao() {
             .catch((err) => { esquecerCheckout(); setErroCheckout((err as Error).message); });
     }, [conta, checkout]);
 
+    // A apresentação (index.html) só serve quem ainda não entrou e abriu a página inicial.
+    const mostrarSobre = caminho === '/' && !conta && !checkout;
+    useEffect(() => {
+        const sobre = document.getElementById('sobre');
+        if (sobre) sobre.hidden = !mostrarSobre;
+    }, [mostrarSobre]);
+
     const verificar = useCallback(async () => {
         setAVerificar(true);
         setMotor(await motorVersao());
@@ -584,7 +595,7 @@ export default function Portao() {
         const token = new URLSearchParams(window.location.search).get('token') ?? '';
         return <Moldura><NovaSenha token={token} aoEntrar={(c) => { setConta(c); setCaminho('/'); }} /></Moldura>;
     }
-    if (conta === null) return <Moldura><Entrada aoEntrar={setConta} /></Moldura>;
+    if (conta === null) return <Moldura apresentacao={mostrarSobre}><Entrada aoEntrar={setConta} /></Moldura>;
     if (checkout && !erroCheckout) return <Moldura><p className="text-sm">A voltar à loja para pagar…</p></Moldura>;
     if (erroCheckout) {
         return (
